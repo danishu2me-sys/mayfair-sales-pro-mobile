@@ -6785,11 +6785,20 @@ async function copyHtmlTableToClipboard(tableEl, btnEl) {
   showToast(`Table clipboard par copy ho gaya (${rows.length} rows)!`);
 }
 
+function dataUrlToBlob(dataUrl) {
+  const parts = String(dataUrl || '').split(',');
+  const mimeMatch = parts[0].match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+  const bin = atob(parts[1] || '');
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new Blob([u8], { type: mime });
+}
+
 async function copyDataUrlToClipboard(dataUrl) {
   try {
     if (navigator.clipboard && window.ClipboardItem && dataUrl) {
-      const resp = await fetch(dataUrl);
-      const blob = await resp.blob();
+      const blob = dataUrlToBlob(dataUrl);
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       return true;
     }
@@ -6798,12 +6807,15 @@ async function copyDataUrlToClipboard(dataUrl) {
 }
 
 function downloadDataUrl(dataUrl, filename) {
+  const blob = dataUrlToBlob(dataUrl);
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = dataUrl;
+  a.href = url;
   a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 function showSmartImageModal(parts, titleText = 'Table Image') {
@@ -6835,7 +6847,7 @@ function showSmartImageModal(parts, titleText = 'Table Image') {
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
         <div>
           <div style="font-size:15px;font-weight:800;">📸 ${titleText} ${isSplit ? '(Smart 2-Part Split)' : ''}</div>
-          <div style="font-size:11.5px;color:#94a3b8;">${isSplit ? 'Table lamba tha is liye 2 clear parts me split kiya hai — Part 1 paste karke Part 2 copy karein, ya Share Both dabayein.' : 'Copy Image ya Save/Share button use karein.'}</div>
+          <div style="font-size:11.5px;color:#94a3b8;">${isSplit ? 'Table lamba tha is liye 2 clear parts me split kiya hai — Part 1 paste karke Part 2 copy karein, ya Share Both dabayein.' : 'Copy Image, Share ya Save PNG dabayein (ya image par long-press karke Copy/Share karein).'}</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           ${navigator.share ? '<button type="button" id="btnSmartShareAll" class="btn btn-accent btn-sm" style="padding:5px 12px;font-size:11.5px;">📤 Share ' + (isSplit ? 'Both' : '') + '</button>' : ''}
@@ -6875,18 +6887,18 @@ function showSmartImageModal(parts, titleText = 'Table Image') {
 
   $('btnSmartShareAll')?.addEventListener('click', async () => {
     try {
-      const files = [];
-      for (let i = 0; i < parts.length; i++) {
-        const resp = await fetch(parts[i].dataUrl);
-        const blob = await resp.blob();
-        files.push(new File([blob], `mayfair-report-part-${i + 1}.png`, { type: 'image/png' }));
-      }
-      if (navigator.canShare && navigator.canShare({ files })) {
+      const slug = titleText.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'mayfair-report';
+      const files = parts.map((p, i) => new File([dataUrlToBlob(p.dataUrl)], `${slug}-part-${i + 1}.png`, { type: 'image/png' }));
+      if (navigator.share && (!navigator.canShare || navigator.canShare({ files }))) {
         await navigator.share({ files, title: titleText });
-      } else {
-        showToast('Direct share supported nahi — Save PNG use karein.');
+        return;
       }
-    } catch (_) {}
+      showToast('Is browser me direct file share block hai — PNG download ho rahi hai...');
+      parts.forEach((p, i) => downloadDataUrl(p.dataUrl, `${slug}-part-${i + 1}.png`));
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      showToast('Share fail hua — Save PNG button use karein.');
+    }
   });
 }
 window.__showSmartImageModal = showSmartImageModal;
@@ -6961,6 +6973,7 @@ async function smartCopyTableAsImage(table, btnEl) {
 }
 
 function initUniversalCopyTableButtons() {
+  $('btnZeroCopyShopsImg')?.addEventListener('click', () => smartCopyTableAsImage($('zeroShopTable'), $('btnZeroCopyShopsImg')));
   $('btnZeroCopyDsr')?.addEventListener('click', () => copyHtmlTableToClipboard($('zeroDsrTable'), $('btnZeroCopyDsr')));
   $('btnZeroCopyDsrImg')?.addEventListener('click', () => smartCopyTableAsImage($('zeroDsrTable'), $('btnZeroCopyDsrImg')));
   $('btnZeroCopyBrand')?.addEventListener('click', () => copyHtmlTableToClipboard($('zeroBrandTable'), $('btnZeroCopyBrand')));
