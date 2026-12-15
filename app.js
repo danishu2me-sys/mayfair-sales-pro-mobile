@@ -3845,8 +3845,8 @@ function drawRoundedPill(ctx, px, py, pw, ph, bgColor, textColor, label) {
   ctx.restore();
 }
 
-async function copyTableRowListAsImage(table, rowIndices, c1, c2, toastMsg = 'Selection copied as HD Image! (WhatsApp pe Ctrl+V karein)') {
-  if (!table || !rowIndices || !rowIndices.length) return;
+function renderTableRowListToDataUrl(table, rowIndices, c1, c2) {
+  if (!table || !rowIndices || !rowIndices.length) return null;
   const grid = buildTableGrid(table);
   clearExcelSelectionVisuals();
 
@@ -3944,7 +3944,7 @@ async function copyTableRowListAsImage(table, rowIndices, c1, c2, toastMsg = 'Se
   const totalH = rowHeights.reduce((a, b) => a + b, 0);
   if (totalW <= 0 || totalH <= 0) {
     renderExcelSelection();
-    return;
+    return null;
   }
 
   const scale = totalW <= 1000 ? 2.5 : (totalW <= 2400 ? 2 : 1.5);
@@ -4071,10 +4071,14 @@ async function copyTableRowListAsImage(table, rowIndices, c1, c2, toastMsg = 'Se
   }
 
   renderExcelSelection();
+  return { dataUrl: canvas.toDataURL('image/png'), width: totalW, height: totalH };
+}
 
-  const dataUrl = canvas.toDataURL('image/png');
-  const res = await window.api.copySelectionImage(dataUrl);
-  if (res && res.ok) {
+async function copyTableRowListAsImage(table, rowIndices, c1, c2, toastMsg = 'Selection copied as HD Image! (WhatsApp pe Ctrl+V karein)') {
+  const rendered = renderTableRowListToDataUrl(table, rowIndices, c1, c2);
+  if (!rendered) return;
+  const res = await window.api.copySelectionImage(rendered.dataUrl);
+  if (res && res.ok && !res.modalShown) {
     showToast(toastMsg);
   }
 }
@@ -6781,9 +6785,193 @@ async function copyHtmlTableToClipboard(tableEl, btnEl) {
   showToast(`Table clipboard par copy ho gaya (${rows.length} rows)!`);
 }
 
+async function copyDataUrlToClipboard(dataUrl) {
+  try {
+    if (navigator.clipboard && window.ClipboardItem && dataUrl) {
+      const resp = await fetch(dataUrl);
+      const blob = await resp.blob();
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function downloadDataUrl(dataUrl, filename) {
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function showSmartImageModal(parts, titleText = 'Table Image') {
+  let modal = $('smartImageModal');
+  if (modal) modal.remove();
+
+  modal = document.createElement('div');
+  modal.id = 'smartImageModal';
+  modal.style.cssText = 'position:fixed;inset:0;z-index:99998;background:rgba(2,6,23,0.82);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;';
+
+  const isSplit = parts.length > 1;
+  const cardsHtml = parts.map((p, idx) => `
+    <div style="background:#0f172a;border:1px solid #334155;border-radius:12px;padding:12px;margin-bottom:12px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+        <strong style="color:#f8fafc;font-size:13px;">${p.label}${p.autoCopied ? ' <span style="color:#34d399;font-size:11px;">(✓ Clipboard par Copy ho gaya)</span>' : ''}</strong>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-primary btn-sm smart-copy-part-btn" data-idx="${idx}" style="padding:4px 10px;font-size:11px;">📋 Copy ${isSplit ? 'Part ' + (idx + 1) : 'Image'}</button>
+          <button type="button" class="btn btn-secondary btn-sm smart-dl-part-btn" data-idx="${idx}" style="padding:4px 10px;font-size:11px;">⬇ Save PNG</button>
+        </div>
+      </div>
+      <div style="max-height:36vh;overflow:auto;border-radius:8px;border:1px solid #1e293b;background:#020617;">
+        <img src="${p.dataUrl}" alt="${p.label}" style="display:block;width:100%;height:auto;" />
+      </div>
+    </div>
+  `).join('');
+
+  modal.innerHTML = `
+    <div style="width:100%;max-width:760px;max-height:90vh;overflow:auto;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:16px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.6);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+        <div>
+          <div style="font-size:15px;font-weight:800;">📸 ${titleText} ${isSplit ? '(Smart 2-Part Split)' : ''}</div>
+          <div style="font-size:11.5px;color:#94a3b8;">${isSplit ? 'Table lamba tha is liye 2 clear parts me split kiya hai — Part 1 paste karke Part 2 copy karein, ya Share Both dabayein.' : 'Copy Image ya Save/Share button use karein.'}</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          ${navigator.share ? '<button type="button" id="btnSmartShareAll" class="btn btn-accent btn-sm" style="padding:5px 12px;font-size:11.5px;">📤 Share ' + (isSplit ? 'Both' : '') + '</button>' : ''}
+          <button type="button" id="btnCloseSmartImgModal" class="btn btn-secondary btn-sm" style="padding:5px 12px;font-size:11.5px;">✕ Close</button>
+        </div>
+      </div>
+      ${cardsHtml}
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+  modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+  $('btnCloseSmartImgModal')?.addEventListener('click', () => modal.remove());
+
+  modal.querySelectorAll('.smart-copy-part-btn').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const idx = Number(b.dataset.idx);
+      const ok = await copyDataUrlToClipboard(parts[idx].dataUrl);
+      if (ok) {
+        const prev = b.textContent;
+        b.textContent = '✓ Copied!';
+        showToast(`${parts[idx].label} copied! WhatsApp pe paste karein.`);
+        setTimeout(() => { b.textContent = prev; }, 2000);
+      } else {
+        showToast('Is browser me direct image copy blocked hai — Save PNG ya Share use karein.');
+      }
+    });
+  });
+
+  modal.querySelectorAll('.smart-dl-part-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      const idx = Number(b.dataset.idx);
+      const slug = titleText.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'table';
+      downloadDataUrl(parts[idx].dataUrl, `${slug}-part-${idx + 1}.png`);
+    });
+  });
+
+  $('btnSmartShareAll')?.addEventListener('click', async () => {
+    try {
+      const files = [];
+      for (let i = 0; i < parts.length; i++) {
+        const resp = await fetch(parts[i].dataUrl);
+        const blob = await resp.blob();
+        files.push(new File([blob], `mayfair-report-part-${i + 1}.png`, { type: 'image/png' }));
+      }
+      if (navigator.canShare && navigator.canShare({ files })) {
+        await navigator.share({ files, title: titleText });
+      } else {
+        showToast('Direct share supported nahi — Save PNG use karein.');
+      }
+    } catch (_) {}
+  });
+}
+window.__showSmartImageModal = showSmartImageModal;
+
+async function smartCopyTableAsImage(table, btnEl) {
+  if (!table) return;
+  const allTrs = Array.from(table.querySelectorAll('tr'));
+  const isRowVisible = (tr) => {
+    const cs = getComputedStyle(tr);
+    return cs.display !== 'none' && cs.visibility !== 'hidden';
+  };
+
+  const headIndices = [];
+  const bodyIndices = [];
+  const footIndices = [];
+  allTrs.forEach((tr, idx) => {
+    if (!isRowVisible(tr)) return;
+    const parentTag = tr.parentElement?.tagName;
+    if (parentTag === 'THEAD') headIndices.push(idx);
+    else if (parentTag === 'TFOOT') footIndices.push(idx);
+    else bodyIndices.push(idx);
+  });
+
+  if (bodyIndices.length === 0 && headIndices.length === 0) {
+    showToast('Copy karne ke liye table me data nahi hai.');
+    return;
+  }
+
+  const grid = buildTableGrid(table);
+  const c1 = 0;
+  const c2 = Math.max(0, grid.cols - 1);
+  const allIndices = [...headIndices, ...bodyIndices, ...footIndices];
+
+  const prevText = btnEl ? btnEl.textContent : '';
+  if (btnEl) btnEl.textContent = 'Rendering...';
+
+  const fullRender = renderTableRowListToDataUrl(table, allIndices, c1, c2);
+  if (!fullRender) {
+    if (btnEl) btnEl.textContent = prevText;
+    showToast('Table render nahi ho saka.');
+    return;
+  }
+
+  const card = table.closest('.card, .table-card, .dsr-table-card, .tp-card, .zp-panel-card');
+  const titleEl = card ? card.querySelector('.zp-panel-title span, .card-header h2, .card-header h3, .card-head h2, .card-head h3, .table-card-head h3, .kpi-header h2, .tp-card-head h3') : null;
+  const tableTitle = (titleEl?.innerText || table.id || 'Mayfair Report').trim();
+
+  // Smart 2-part split if table has > 22 data rows or total height > 1150px
+  if (bodyIndices.length > 22 || fullRender.height > 1150) {
+    const mid = Math.ceil(bodyIndices.length / 2);
+    const part1Rows = [...headIndices, ...bodyIndices.slice(0, mid)];
+    const part2Rows = [...headIndices, ...bodyIndices.slice(mid), ...footIndices];
+    const r1 = renderTableRowListToDataUrl(table, part1Rows, c1, c2);
+    const r2 = renderTableRowListToDataUrl(table, part2Rows, c1, c2);
+    if (r1 && r2) {
+      const p1Copied = await copyDataUrlToClipboard(r1.dataUrl);
+      if (btnEl) {
+        btnEl.textContent = '2 Parts Ready';
+        setTimeout(() => { btnEl.textContent = prevText; }, 2200);
+      }
+      showSmartImageModal([
+        { label: `Part 1 (Rows 1–${mid})`, dataUrl: r1.dataUrl, autoCopied: p1Copied },
+        { label: `Part 2 (Rows ${mid + 1}–${bodyIndices.length})`, dataUrl: r2.dataUrl, autoCopied: false }
+      ], tableTitle);
+      return;
+    }
+  }
+
+  const copied = await copyDataUrlToClipboard(fullRender.dataUrl);
+  if (btnEl) {
+    btnEl.textContent = copied ? 'Image Copied!' : prevText;
+    if (copied) setTimeout(() => { btnEl.textContent = prevText; }, 2000);
+  }
+  if (copied) {
+    showToast('HD Image clipboard par copy ho gaya! WhatsApp pe paste karein.');
+  } else {
+    showSmartImageModal([{ label: tableTitle, dataUrl: fullRender.dataUrl, autoCopied: false }], tableTitle);
+  }
+}
+
 function initUniversalCopyTableButtons() {
   $('btnZeroCopyDsr')?.addEventListener('click', () => copyHtmlTableToClipboard($('zeroDsrTable'), $('btnZeroCopyDsr')));
+  $('btnZeroCopyDsrImg')?.addEventListener('click', () => smartCopyTableAsImage($('zeroDsrTable'), $('btnZeroCopyDsrImg')));
   $('btnZeroCopyBrand')?.addEventListener('click', () => copyHtmlTableToClipboard($('zeroBrandTable'), $('btnZeroCopyBrand')));
+  $('btnZeroCopyBrandImg')?.addEventListener('click', () => smartCopyTableAsImage($('zeroBrandTable'), $('btnZeroCopyBrandImg')));
 
   const targetIds = [
     'dashTopBrandsTable',
@@ -6803,32 +6991,49 @@ function initUniversalCopyTableButtons() {
     if (!tbl || tbl.dataset.copyBtnInjected) return;
     tbl.dataset.copyBtnInjected = '1';
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn btn-secondary btn-sm';
-    btn.textContent = 'Copy Table';
-    btn.addEventListener('click', () => copyHtmlTableToClipboard(tbl, btn));
+    const btnText = document.createElement('button');
+    btnText.type = 'button';
+    btnText.className = 'btn btn-secondary btn-sm';
+    btnText.textContent = 'Copy Table';
+    btnText.addEventListener('click', () => copyHtmlTableToClipboard(tbl, btnText));
+
+    const btnImg = document.createElement('button');
+    btnImg.type = 'button';
+    btnImg.className = 'btn btn-secondary btn-sm';
+    btnImg.textContent = 'Copy Image';
+    btnImg.addEventListener('click', () => smartCopyTableAsImage(tbl, btnImg));
+
+    const btnGroup = document.createElement('div');
+    btnGroup.style.cssText = 'display:inline-flex;align-items:center;gap:6px;margin-left:auto;';
 
     const panelCard = tbl.closest('.zp-panel-card');
     const panelTitle = panelCard ? panelCard.querySelector('.zp-panel-title') : null;
     if (panelTitle) {
-      btn.style.cssText = 'padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3); margin-left: auto;';
-      panelTitle.appendChild(btn);
+      btnText.style.cssText = 'padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);';
+      btnImg.style.cssText = 'padding: 3px 10px; font-size: 11px; background: rgba(16,185,129,0.28); color: #fff; border: 1px solid rgba(16,185,129,0.55);';
+      btnGroup.appendChild(btnText);
+      btnGroup.appendChild(btnImg);
+      panelTitle.appendChild(btnGroup);
       return;
     }
 
     const card = tbl.closest('.card, .table-card, .dsr-table-card, .tp-card') || tbl.parentElement;
     const header = card ? card.querySelector('.card-header, .card-head, .table-card-head, .kpi-header, .tp-card-head') : null;
     if (header) {
-      btn.style.cssText = 'padding: 4px 10px; font-size: 11px; margin-left: auto;';
-      header.appendChild(btn);
+      btnText.style.cssText = 'padding: 4px 10px; font-size: 11px;';
+      btnImg.style.cssText = 'padding: 4px 10px; font-size: 11px; background: rgba(16,185,129,0.18); border-color: rgba(16,185,129,0.45);';
+      btnGroup.appendChild(btnText);
+      btnGroup.appendChild(btnImg);
+      header.appendChild(btnGroup);
       return;
     }
 
     const bar = document.createElement('div');
-    bar.style.cssText = 'display: flex; justify-content: flex-end; margin-bottom: 6px;';
-    btn.style.cssText = 'padding: 4px 10px; font-size: 11px;';
-    bar.appendChild(btn);
+    bar.style.cssText = 'display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 6px;';
+    btnText.style.cssText = 'padding: 4px 10px; font-size: 11px;';
+    btnImg.style.cssText = 'padding: 4px 10px; font-size: 11px; background: rgba(16,185,129,0.18); border-color: rgba(16,185,129,0.45);';
+    bar.appendChild(btnText);
+    bar.appendChild(btnImg);
     const wrap = tbl.parentElement;
     if (wrap && wrap.parentElement) {
       wrap.parentElement.insertBefore(bar, wrap);

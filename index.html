@@ -9,8 +9,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mayfair Sales Pro — Mobile</title>
-  <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="mobile.css" />
+  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="mobile.css?v=8" />
 </head>
 <body>
   <div id="mobilePinOverlay" class="mobile-pin-overlay">
@@ -541,6 +541,7 @@
               <div style="display: flex; align-items: center; gap: 8px;">
                 <span style="font-size: 11px; color: #cbd5e1;">Buying Rate %</span>
                 <button id="btnZeroCopyDsr" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
+                <button id="btnZeroCopyDsrImg" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(16,185,129,0.28); color: #fff; border: 1px solid rgba(16,185,129,0.55);">Copy Image</button>
               </div>
             </div>
             <div class="zp-table-wrap">
@@ -567,6 +568,7 @@
             <div style="display: flex; align-items: center; gap: 8px;">
               <span id="zpBrandVisibleCount" style="font-size: 11px; color: #cbd5e1;">0 shops</span>
               <button id="btnZeroCopyBrand" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
+              <button id="btnZeroCopyBrandImg" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(16,185,129,0.28); color: #fff; border: 1px solid rgba(16,185,129,0.55);">Copy Image</button>
             </div>
           </div>
           <div class="zp-table-wrap">
@@ -1313,8 +1315,8 @@
       }
     })();
   </script>
-  <script src="web-api-shim.js"></script>
-  <script src="app.js"></script>
+  <script src="web-api-shim.js?v=8"></script>
+  <script src="app.js?v=8"></script>
   <!-- Add New SKU Modal (Price Structure) -->
   <div id="psAddSkuModal" class="modal hidden">
     <div class="modal-backdrop" id="psAddSkuBackdrop"></div>

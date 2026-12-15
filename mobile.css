@@ -14,7 +14,7 @@ header.topbar .brand-title {
   flex: 0 0 auto !important;
   gap: 6px !important;
 }
-header.topbar .brand-title h1 { font-size: 13px !important; line-height: 1.15 !important; }
+header.topbar .brand-title h1 { font-size: 12.5px !important; line-height: 1.15 !important; }
 header.topbar .brand-title .subtitle { font-size: 10px !important; }
 header.topbar .tabs {
   flex: 1 1 auto !important;
@@ -28,8 +28,8 @@ header.topbar .tabs {
 }
 header.topbar .tabs::-webkit-scrollbar { display: none; }
 header.topbar .tab-btn {
-  padding: 5px 7px !important;
-  font-size: 11px !important;
+  padding: 5px 5.5px !important;
+  font-size: 10.5px !important;
   white-space: nowrap !important;
   flex-shrink: 0 !important;
 }
@@ -42,8 +42,8 @@ header.topbar .topbar-actions {
 }
 header.topbar .topbar-actions .btn,
 header.topbar .topbar-actions .btn-sm {
-  padding: 5px 7px !important;
-  font-size: 11px !important;
+  padding: 5px 5.5px !important;
+  font-size: 10.5px !important;
   white-space: nowrap !important;
   flex-shrink: 0 !important;
 }

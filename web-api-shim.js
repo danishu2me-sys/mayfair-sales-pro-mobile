@@ -159,8 +159,20 @@
       return { ok: true, config: cfg };
     },
 
-    async copySelectionImage() {
-      return { ok: false, error: 'Mobile par table copy ke liye "Copy Table" button use karein.' };
+    async copySelectionImage(dataUrl) {
+      try {
+        if (navigator.clipboard && window.ClipboardItem && dataUrl) {
+          const res = await fetch(dataUrl);
+          const blob = await res.blob();
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          return { ok: true };
+        }
+      } catch (_) {}
+      if (typeof window.__showSmartImageModal === 'function' && dataUrl) {
+        window.__showSmartImageModal([{ label: 'Selection Image', dataUrl }], 'Selection Image');
+        return { ok: true, modalShown: true };
+      }
+      return { ok: false, error: 'Image copy is browser me blocked hai — Download ya Share use karein.' };
     },
     async exportPsMobileHtml() { return { ok: false, error: 'Desktop only' }; },
     async exportPsSchemesExcel() { return { ok: false, error: 'Desktop only' }; },
