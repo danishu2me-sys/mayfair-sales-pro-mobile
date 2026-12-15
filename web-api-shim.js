@@ -145,7 +145,13 @@
     async importPsSchemesExcel() { return { canceled: true }; },
     async importExcelManual() { return { canceled: true }; },
     async importStockExcel() { return { canceled: true }; },
-    async openPortalWindow() { return { ok: false, error: 'Mobile par Cloud Sync active hai.' }; },
+    async openPortalWindow({ portalKey } = {}) {
+      const url = (portalKey === 'dss' || portalKey === 'dss_lm')
+        ? 'https://mayfair.sndpro.app:1163/DSS/Presentation/Login.aspx'
+        : 'https://mayfair.sndpro.app:1132/Mayfair/Default.aspx';
+      window.open(url, '_blank', 'noopener');
+      return { ok: true };
+    },
     async selectWatchFolder() { return { canceled: true }; },
     async clearWatchFolder() { return { ok: true }; },
     async scanWatchFolder() { return { ok: true }; },
