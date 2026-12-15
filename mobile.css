@@ -65,11 +65,12 @@
     top: 0;
     z-index: 100;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
     padding: 8px 10px !important;
     height: auto !important;
   }
-  .brand-title h1 { font-size: 15px !important; }
+  .brand-title { gap: 8px !important; }
+  .brand-title h1 { font-size: 15px !important; line-height: 1.15; }
   .brand-title .subtitle { font-size: 10px !important; }
   .logo-badge { width: 32px !important; height: 32px !important; font-size: 13px !important; }
 
@@ -78,7 +79,7 @@
     gap: 5px !important;
   }
   #btnTopOpenSnd, #btnTopOpenDss { display: none !important; }
-  #btnCloudSync { font-size: 11px !important; padding: 5px 8px !important; }
+  #btnCloudSync, #btnMobileRefresh { font-size: 11px !important; padding: 5px 8px !important; }
 
   .tabs {
     order: 3;
@@ -105,20 +106,59 @@
     overflow: visible !important;
     padding: 10px !important;
   }
+
+  /* Fix Hero Banner squished layout on mobile */
+  .hero-banner, .dsr-hero-card {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    padding: 14px !important;
+  }
+  .hero-banner > div:last-child,
+  .hero-controls,
+  .hero-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    width: 100% !important;
+    align-items: center !important;
+  }
+  .hero-banner #btnOpenPriceStructure,
+  .hero-banner .time-gone-pill {
+    flex: 1 1 auto !important;
+    white-space: nowrap !important;
+    justify-content: center !important;
+    text-align: center !important;
+    padding: 8px 10px !important;
+    font-size: 12px !important;
+  }
+  .hero-banner select,
+  #dashTsoFilter {
+    width: 100% !important;
+    flex: 1 1 100% !important;
+  }
+
   .kpi-grid, .zp-kpi-grid {
     grid-template-columns: repeat(2, 1fr) !important;
     gap: 8px !important;
   }
-  .kpi-card { padding: 10px !important; }
+  .kpi-grid > .kpi-card:last-child:nth-child(odd) {
+    grid-column: span 2;
+  }
+  .kpi-card { padding: 11px !important; }
   .kpi-value { font-size: 20px !important; }
+  .kpi-title { font-size: 10.5px !important; }
+  .kpi-sub { font-size: 11px !important; }
 
-  .dash-charts-grid, .zp-split-grid, .stock-split-grid {
+  .dash-charts-grid, .zp-split-grid, .stock-split-grid, .charts-grid {
     grid-template-columns: 1fr !important;
+    gap: 10px !important;
   }
   .filter-bar, .toolbar, .dsr-top-grid, .tp-header-grid {
     flex-direction: column !important;
     align-items: stretch !important;
     grid-template-columns: 1fr !important;
+    gap: 8px !important;
   }
   select, input[type="text"], input[type="search"], input[type="date"], input[type="number"] {
     font-size: 14px !important;
@@ -128,14 +168,8 @@
   .table-wrap, .zp-table-wrap, .dsr-table-wrap, .tp-table-wrap {
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch;
-    max-height: 68vh;
+    max-height: 65vh;
   }
   table { font-size: 12px !important; }
   th, td { padding: 6px 8px !important; }
-  .hero-banner, .dsr-hero-card {
-    flex-direction: column !important;
-    align-items: flex-start !important;
-    gap: 10px !important;
-    padding: 12px !important;
-  }
 }

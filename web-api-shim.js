@@ -7,6 +7,48 @@
     authSecret: ''
   };
 
+  const DB_NAME = 'MayfairMobileStore';
+  const STORE_NAME = 'kv';
+
+  function openIdb() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject(new Error('No IndexedDB'));
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function idbGet(key) {
+    try {
+      const db = await openIdb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function idbSet(key, val) {
+    try {
+      const db = await openIdb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).put(val, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch (_) {}
+  }
+
   function lsGet(key, fallback) {
     try {
       const raw = localStorage.getItem(key);
@@ -25,8 +67,8 @@
     isMobileWeb: true,
 
     async getInitialState() {
-      const bookingData = lsGet('mf_mobile_bookingData', {
-        fileName: 'Connecting to Firebase...',
+      const bookingData = (await idbGet('bookingData')) || {
+        fileName: 'Syncing from Cloud...',
         importedAt: '',
         workingDays: 26,
         dayPassed: 1,
@@ -39,12 +81,19 @@
         orderExeRows: [],
         stockDataRows: [],
         stockDispatchRows: []
-      });
-      const settings = lsGet('mf_mobile_settings', { theme: 'light', fontSize: 13 });
-      const tsoMapping = lsGet('mf_mobile_tsoMapping', {});
+      };
+      const settings = lsGet('mf_mobile_settings', { theme: 'dark', fontSize: 13 });
+      const tsoMapping = (await idbGet('tsoMapping')) || lsGet('mf_mobile_tsoMapping', {});
       const portals = lsGet('mf_mobile_portals', { lastReportSync: {}, watchFolder: '' });
-      const autoSchedule = lsGet('mf_mobile_autoSchedule', { enabled: false, times: ['07:17', '03:23'] });
+      const autoSchedule = lsGet('mf_mobile_autoSchedule', { enabled: false, times: ['03:23', '08:17'] });
       return { bookingData, settings, tsoMapping, portals, autoSchedule };
+    },
+
+    async applyCloudBookingData({ bookingData, tsoMapping, settings }) {
+      if (bookingData) await idbSet('bookingData', bookingData);
+      if (tsoMapping) await idbSet('tsoMapping', tsoMapping);
+      if (settings) lsSet('mf_mobile_settings', settings);
+      return { ok: true };
     },
 
     async getFirebaseConfig() {
@@ -53,7 +102,8 @@
     },
 
     async saveFirebaseConfig(cfg) {
-      const next = { ...DEFAULT_FB, ...(cfg || {}), enabled: true };
+      const prev = lsGet('mf_mobile_firebase', DEFAULT_FB);
+      const next = { ...DEFAULT_FB, ...prev, ...(cfg || {}), enabled: true };
       lsSet('mf_mobile_firebase', next);
       return { ok: true, config: next };
     },
@@ -64,12 +114,12 @@
     },
 
     async saveTsoMapping(mapping) {
-      lsSet('mf_mobile_tsoMapping', mapping || {});
+      await idbSet('tsoMapping', mapping || {});
       return { ok: true, tsoMapping: mapping || {} };
     },
 
     async resetTsoMapping() {
-      localStorage.removeItem('mf_mobile_tsoMapping');
+      await idbSet('tsoMapping', {});
       return { ok: true, tsoMapping: {} };
     },
 
@@ -90,25 +140,12 @@
     async copySelectionImage() {
       return { ok: false, error: 'Mobile par table copy ke liye "Copy Table" button use karein.' };
     },
-
-    async exportPsMobileHtml() {
-      return { ok: false, error: 'Desktop only feature' };
-    },
-    async exportPsSchemesExcel() {
-      return { ok: false, error: 'Desktop only feature' };
-    },
-    async importPsSchemesExcel() {
-      return { canceled: true };
-    },
-    async importExcelManual() {
-      return { canceled: true };
-    },
-    async importStockExcel() {
-      return { canceled: true };
-    },
-    async openPortalWindow() {
-      return { ok: false, error: 'Mobile par GitHub Cloud Auto-Sync active hai.' };
-    },
+    async exportPsMobileHtml() { return { ok: false, error: 'Desktop only' }; },
+    async exportPsSchemesExcel() { return { ok: false, error: 'Desktop only' }; },
+    async importPsSchemesExcel() { return { canceled: true }; },
+    async importExcelManual() { return { canceled: true }; },
+    async importStockExcel() { return { canceled: true }; },
+    async openPortalWindow() { return { ok: false, error: 'Mobile par Cloud Sync active hai.' }; },
     async selectWatchFolder() { return { canceled: true }; },
     async clearWatchFolder() { return { ok: true }; },
     async scanWatchFolder() { return { ok: true }; },

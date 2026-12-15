@@ -6464,7 +6464,7 @@ async function decompressBase64ToString(b64) {
 }
 
 async function pushToFirebase(reason = 'Auto Sync') {
-  if (!fbConfig.dbUrl || fbIsApplyingRemote) return false;
+  if (!fbConfig.dbUrl || fbIsApplyingRemote || window.api?.isMobileWeb) return false;
   const stateUrl = buildFbEndpoint('state');
   const metaUrl = buildFbEndpoint('meta');
   if (!stateUrl || !metaUrl) return false;
@@ -6547,7 +6547,8 @@ async function pullFromFirebase(force = false) {
       setCloudSyncBadge('synced', '☁️ Connected');
       return false;
     }
-    if (!force && Number(meta.updatedAt) <= Number(fbConfig.lastSyncAt || 0)) {
+    const hasLocalData = (state.bookingData?.targetRows?.length || 0) > 0 || (state.bookingData?.salesDumpRows?.length || 0) > 0 || (state.bookingData?.stockDataRows?.length || 0) > 0;
+    if (!force && hasLocalData && Number(meta.updatedAt) <= Number(fbConfig.lastSyncAt || 0)) {
       setCloudSyncBadge('synced', '☁️ Synced');
       return false;
     }
@@ -6663,9 +6664,13 @@ async function initFirebaseSync() {
     showToast('Cloud Sync disconnect ho gaya.');
   });
 
+  $('btnMobileRefresh')?.addEventListener('click', async () => {
+    const ok = await pullFromFirebase(true);
+    if (ok) showToast('⬇️ Cloud se latest data sync ho gaya!');
+  });
   if (fbConfig.dbUrl) {
     const pulled = await pullFromFirebase(false);
-    if (!pulled && Number(fbConfig.lastSyncAt || 0) === 0) {
+    if (!pulled && !window.api?.isMobileWeb && Number(fbConfig.lastSyncAt || 0) === 0) {
       await pushToFirebase('Initial Auto Sync');
     }
     startFirebaseRealtimeListener();
