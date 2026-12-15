@@ -3009,14 +3009,17 @@ function renderPortalsTab() {
 }
 
 function readPortalInputsIntoState() {
-  state.portals.snd.url = $('sndUrl').value.trim();
-  state.portals.snd.distributorId = $('sndDistributorId').value.trim();
-  state.portals.snd.userId = $('sndUserId').value.trim();
-  state.portals.snd.password = $('sndPassword').value;
+  if (!state.portals) state.portals = {};
+  if (!state.portals.snd) state.portals.snd = {};
+  if (!state.portals.dss) state.portals.dss = {};
+  state.portals.snd.url = ($('sndUrl')?.value || '').trim();
+  state.portals.snd.distributorId = ($('sndDistributorId')?.value || '').trim();
+  state.portals.snd.userId = ($('sndUserId')?.value || '').trim();
+  state.portals.snd.password = $('sndPassword')?.value || '';
 
-  state.portals.dss.url = $('dssUrl').value.trim();
-  state.portals.dss.userId = $('dssUserId').value.trim();
-  state.portals.dss.password = $('dssPassword').value;
+  state.portals.dss.url = ($('dssUrl')?.value || '').trim();
+  state.portals.dss.userId = ($('dssUserId')?.value || '').trim();
+  state.portals.dss.password = $('dssPassword')?.value || '';
 }
 
 async function saveAndOpenPortal(portalKey) {
@@ -3468,12 +3471,14 @@ function initEvents() {
 
   $('btnSaveSnd').addEventListener('click', async () => {
     readPortalInputsIntoState();
-    await window.api.savePortalsConfig(state.portals);
+    const res = await window.api.savePortalsConfig(state.portals);
+    if (res?.ok && res.portals) state.portals = res.portals;
     showToast('S&D Pro Credentials Saved!');
   });
   $('btnSaveDss').addEventListener('click', async () => {
     readPortalInputsIntoState();
-    await window.api.savePortalsConfig(state.portals);
+    const res = await window.api.savePortalsConfig(state.portals);
+    if (res?.ok && res.portals) state.portals = res.portals;
     showToast('DSS Credentials Saved!');
   });
 

@@ -1,4 +1,58 @@
-/* Mobile PIN Lock Overlay only — keeps default Desktop layout */
+/* Mobile PIN Lock Overlay + Single-Row Topbar Fit (PC & Mobile) */
+header.topbar {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  height: 54px !important;
+  min-height: 54px !important;
+  gap: 6px !important;
+  padding: 6px 10px !important;
+  overflow: hidden !important;
+}
+header.topbar .brand-title {
+  flex: 0 0 auto !important;
+  gap: 6px !important;
+}
+header.topbar .brand-title h1 { font-size: 13px !important; line-height: 1.15 !important; }
+header.topbar .brand-title .subtitle { font-size: 10px !important; }
+header.topbar .tabs {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+  gap: 2px !important;
+  padding: 2px !important;
+}
+header.topbar .tabs::-webkit-scrollbar { display: none; }
+header.topbar .tab-btn {
+  padding: 5px 7px !important;
+  font-size: 11px !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+header.topbar .topbar-actions {
+  flex: 0 0 auto !important;
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 4px !important;
+}
+header.topbar .topbar-actions .btn,
+header.topbar .topbar-actions .btn-sm {
+  padding: 5px 7px !important;
+  font-size: 11px !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+header.topbar #btnMobileRefresh {
+  min-width: 28px !important;
+  font-size: 13px !important;
+  padding: 4px 7px !important;
+}
+
 .mobile-pin-overlay {
   position: fixed;
   inset: 0;

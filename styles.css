@@ -1118,9 +1118,7 @@ body.dark .ps-glow-btn.ps-glow-danger { color: #fca5a5 !important; }
 .topbar .tab-btn { padding: 5px 7px !important; font-size: 11px !important; }
 .topbar-actions { display: flex; align-items: center; gap: 5px !important; flex-shrink: 0; }
 .topbar-actions .btn { padding: 5px 9px !important; font-size: 11.5px !important; white-space: nowrap; }
-@media (max-width: 1260px) {
-  .topbar { flex-wrap: wrap !important; height: auto !important; }
-}
+/* Single-row topbar enforced on all viewports */
 
 /* Prevent Brand Wise Zero Purchase columns from overlapping when All Brands selected */
 #zeroBrandWrap { overflow: auto !important; }

@@ -84,14 +84,22 @@
       };
       const settings = lsGet('mf_mobile_settings', { theme: 'dark', fontSize: 13 });
       const tsoMapping = (await idbGet('tsoMapping')) || lsGet('mf_mobile_tsoMapping', {});
-      const portals = lsGet('mf_mobile_portals', {
+      const defaultPortals = {
         snd: { url: 'https://mayfair.sndpro.app:1132/Mayfair/Default.aspx', distributorId: '', userId: '', password: '' },
         dss: { url: 'https://mayfair.sndpro.app:1163/DSS/Presentation/Login.aspx', userId: '', password: '' },
         lastReportSync: {},
         watchFolder: ''
-      });
-      if (!portals.snd) portals.snd = { url: 'https://mayfair.sndpro.app:1132/Mayfair/Default.aspx', distributorId: '', userId: '', password: '' };
-      if (!portals.dss || !portals.dss.url) portals.dss = { ...(portals.dss || {}), url: 'https://mayfair.sndpro.app:1163/DSS/Presentation/Login.aspx' };
+      };
+      const rawPortals = (await idbGet('portals')) || lsGet('mf_mobile_portals', null) || {};
+      const portals = {
+        ...defaultPortals,
+        ...rawPortals,
+        snd: { ...defaultPortals.snd, ...(rawPortals.snd || {}) },
+        dss: { ...defaultPortals.dss, ...(rawPortals.dss || {}) },
+        lastReportSync: { ...(rawPortals.lastReportSync || {}) }
+      };
+      if (!portals.snd.url) portals.snd.url = defaultPortals.snd.url;
+      if (!portals.dss.url) portals.dss.url = defaultPortals.dss.url;
       const autoSchedule = lsGet('mf_mobile_autoSchedule', { enabled: false, times: ['03:23', '08:17'] });
       return { bookingData, settings, tsoMapping, portals, autoSchedule };
     },
@@ -131,8 +139,15 @@
     },
 
     async savePortalsConfig(portals) {
-      lsSet('mf_mobile_portals', portals || {});
-      return { ok: true };
+      const next = {
+        snd: { url: 'https://mayfair.sndpro.app:1132/Mayfair/Default.aspx', distributorId: '', userId: '', password: '', ...((portals && portals.snd) || {}) },
+        dss: { url: 'https://mayfair.sndpro.app:1163/DSS/Presentation/Login.aspx', userId: '', password: '', ...((portals && portals.dss) || {}) },
+        lastReportSync: { ...((portals && portals.lastReportSync) || {}) },
+        watchFolder: (portals && portals.watchFolder) || ''
+      };
+      lsSet('mf_mobile_portals', next);
+      await idbSet('portals', next);
+      return { ok: true, portals: next };
     },
 
     async getAutoScheduleConfig() {
