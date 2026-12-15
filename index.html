@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <title>Mayfair Sales Pro — Mobile</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="mobile.css" />
+</head>
+<body>
+  <div id="mobilePinOverlay" class="mobile-pin-overlay">
+    <div class="mobile-pin-card">
+      <div class="logo-badge" style="margin:0 auto;width:48px;height:48px;font-size:18px;">MF</div>
+      <h2>Mayfair Sales Pro</h2>
+      <p>Enter PIN to view live sales &amp; stock dashboard</p>
+      <input id="mobilePinInput" class="mobile-pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="off" />
+      <button id="mobilePinBtn" class="mobile-pin-btn" type="button">Unlock</button>
+      <div id="mobilePinErr" class="mobile-pin-err"></div>
+    </div>
+  </div>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand-title">
+        <div class="logo-badge">MF</div>
+        <div>
+          <h1>Mayfair Sales Pro</h1>
+          <p class="subtitle">Developer: Danish Rais</p>
+        </div>
+      </div>
+
+      <nav class="tabs">
+        <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
+        <button class="tab-btn" data-tab="tracker">Brand Tracker</button>
+        <button class="tab-btn" data-tab="dsr">DSR Leaderboard</button>
+        <button class="tab-btn" data-tab="skus">SKU Details</button>
+        <button class="tab-btn" data-tab="zeropurchase">Zero Purchase</button>
+        <button class="tab-btn" data-tab="kpi">KPI's Report</button>
+        <button class="tab-btn" data-tab="todayplan">Today Plan</button>
+        <button class="tab-btn" data-tab="stockreport">Stock Report</button>
+        <button class="tab-btn" data-tab="autosync">Portals 🔒</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="btnCloudSync" class="btn btn-secondary btn-sm" type="button" title="Firebase Centralized Cloud Sync" style="font-weight:800;">☁️ Cloud: Off</button>
+        <div class="notif-wrap" id="notifWrap">
+          <button id="btnNotifBell" class="btn btn-secondary btn-sm notif-bell-btn" title="Notifications (Errors &amp; Report Updates)" type="button">
+            🔔 <span id="notifBadge" class="notif-badge hidden">0</span>
+          </button>
+          <div id="notifDropdown" class="notif-dropdown hidden">
+            <div class="notif-head">
+              <span>Notifications</span>
+              <button id="btnClearNotifs" class="btn btn-secondary btn-sm" type="button" style="padding:2px 8px;font-size:11px;">Clear All</button>
+            </div>
+            <div id="notifList" class="notif-list">
+              <div class="notif-empty">Abhi koi notification nahi hai.</div>
+            </div>
+          </div>
+        </div>
+        <button id="btnThemeToggle" class="btn btn-secondary btn-sm" title="Switch Light / Dark Mode">☀️ Light</button>
+        <button id="btnTopOpenSnd" class="btn btn-accent btn-sm" title="Open S&amp;D Pro Portal">S&amp;D Pro</button>
+        <button id="btnTopOpenDss" class="btn btn-primary btn-sm" title="Open DSS Portal">DSS</button>
+      </div>
+    </header>
+
+    <!-- Data Update Notification Banner -->
+    <div id="dataUpdateBanner" class="hidden" style="display: none; background: rgba(16, 185, 129, 0.16); border-bottom: 1px solid #10b981; color: #10b981; padding: 10px 20px; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600;">
+      <span id="dataUpdateBannerText">Data Updated!</span>
+      <button id="btnCloseUpdateBanner" class="btn btn-secondary btn-sm" style="padding: 2px 10px;">OK</button>
+    </div>
+
+    <main class="main-content">
+      <!-- TAB 0: MAIN DASHBOARD -->
+      <section id="tab-dashboard" class="tab-panel active">
+        <div class="dash-hero">
+          <div>
+            <h2>MAYFAIR SALES PRO — EXECUTIVE DASHBOARD</h2>
+            <p class="subtitle" style="color: #cbd5e1; margin-top: 2px;">REHMAN ENTERPRISES BR2 - KARACHI &nbsp;|&nbsp; Developer: Danish Rais</p>
+          </div>
+          <div class="dash-hero-actions">
+            <button id="btnOpenPriceStructure" class="btn-ps-flash" type="button" title="Open Price Structure &amp; Net Margin Analysis">💰 Price Structure</button>
+            <span id="dashTimeMeta" class="dash-meta-pill">Time Gone: 0.0%</span>
+            <select id="dashTsoFilter" class="dash-tso-select"></select>
+            <div class="font-zoom-ctrl" data-report-font-ctrl title="Report Font Size (Click any table/KPI area to resize only that area)"><button type="button" class="btn-font-dec" title="Decrease Font">A-</button><span class="font-zoom-val">13px</span><button type="button" class="btn-font-inc" title="Increase Font">A+</button><button type="button" class="btn-font-reset" title="Reset Font">↺</button></div>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Total Target</div>
+            <div class="kpi-value" id="dashKpiTarget">0</div>
+            <div class="kpi-sub" id="dashKpiTargetSub">Monthly CTN Target</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">MTD Achievement</div>
+            <div class="kpi-value" id="dashKpiAch">0</div>
+            <div class="kpi-sub" id="dashKpiAchSub">Achiv %: 0.0%</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Today Booking</div>
+            <div class="kpi-value" id="dashKpiBooking">0</div>
+            <div class="kpi-sub" id="dashKpiBookingSub">Today Target: 0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">CM vs LM Growth</div>
+            <div class="kpi-value" id="dashKpiGrowth">0%</div>
+            <div class="kpi-sub" id="dashKpiGrowthSub">CM MTD: 0 | LM: 0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Outlet Coverage</div>
+            <div class="kpi-value" id="dashKpiCoverage">0.0%</div>
+            <div class="kpi-sub" id="dashKpiCoverageSub">0 / 0 Active Shops</div>
+          </div>
+        </div>
+
+        <div class="dash-charts-grid">
+          <!-- DSR CM vs LM Chart -->
+          <div class="dash-card">
+            <div class="dash-card-header">
+              <div>
+                <h3>DSR Performance — CM vs LM (CTN)</h3>
+                <p class="subtitle">Har DSR ki Current Month aur Last Month performance comparison</p>
+              </div>
+              <div class="dash-chart-controls">
+                <div class="dash-pill-switch">
+                  <button id="btnDashChartMtd" class="dash-pill-btn active" type="button">CM MTD vs LM</button>
+                  <button id="btnDashChartActual" class="dash-pill-btn" type="button">CM Achiv vs LM</button>
+                </div>
+                <div class="dash-legend">
+                  <span class="dash-leg-item"><i class="dot-cm"></i>CM</span>
+                  <span class="dash-leg-item"><i class="dot-lm"></i>LM</span>
+                </div>
+              </div>
+            </div>
+            <div class="dash-canvas-wrap">
+              <canvas id="dashDsrChart"></canvas>
+              <div id="dashChartTooltip" class="dash-tooltip hidden"></div>
+            </div>
+          </div>
+
+          <!-- Rotating Division Donut -->
+          <div class="dash-card">
+            <div class="dash-card-header">
+              <div>
+                <h3>Division Achievement (BAK / BIS / CONF)</h3>
+                <p class="subtitle">Live rotating division-wise share &amp; achievement</p>
+              </div>
+            </div>
+            <div class="dash-donut-layout">
+              <div class="dash-donut-box">
+                <svg id="dashDonutSvg" class="dash-donut-svg" viewBox="0 0 220 220"></svg>
+                <div class="dash-donut-center">
+                  <div class="dash-donut-val" id="dashDonutCenterVal">0</div>
+                  <div class="dash-donut-lbl" id="dashDonutCenterSub">Total Achiv CTN</div>
+                </div>
+              </div>
+              <div id="dashDivisionList" class="dash-div-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top 10 Brands Performance -->
+        <div class="dash-card">
+          <div class="dash-card-header">
+            <div>
+              <h3>Top 10 Brands Performance</h3>
+              <p class="subtitle">Target, Achievement, Achiv % aur Unique Coverage ke sath top performing brands</p>
+            </div>
+            <span id="dashTopBrandsMeta" class="subtitle"></span>
+          </div>
+          <div class="table-wrap" style="max-height: 360px;">
+            <table id="dashTopBrandsTable">
+              <thead>
+                <tr>
+                  <th style="width: 48px; text-align: center;">#</th>
+                  <th class="left">BRAND</th>
+                  <th>TARGET (CTN)</th>
+                  <th>ACHIV (CTN)</th>
+                  <th>ACHIV %</th>
+                  <th>UNIQUE COVERAGE</th>
+                </tr>
+              </thead>
+              <tbody id="dashTopBrandsBody"></tbody>
+              <tfoot id="dashTopBrandsFoot"></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1: BRAND TRACKER -->
+      <section id="tab-tracker" class="tab-panel">
+        <div class="control-bar">
+          <div class="control-group">
+            <label>Working Days</label>
+            <input type="number" id="inputWorkingDays" min="1" max="31" value="27" />
+          </div>
+          <div class="control-group">
+            <label>Day Passed</label>
+            <input type="number" id="inputDayPassed" min="0" max="31" value="7" />
+          </div>
+          <div class="stat-pill">
+            <span>Remaining</span>
+            <strong id="valRemainingDays">20</strong>
+          </div>
+          <div class="stat-pill">
+            <span>Time Gone</span>
+            <strong id="valTimeGone">25.9%</strong>
+          </div>
+
+          <div class="divider-v"></div>
+
+          <div class="control-group wide">
+            <label>TSE / TSM</label>
+            <select id="selectTSO"></select>
+          </div>
+          <div class="control-group xwide">
+            <label>DSR</label>
+            <select id="selectDSR"></select>
+          </div>
+          <div class="control-group">
+            <label>Search Brand</label>
+            <input type="text" id="inputSearchBrand" placeholder="e.g. CAFE, A1..." />
+          </div>
+          <div class="font-zoom-ctrl" data-report-font-ctrl title="Report Font Size (Click any table/KPI area to resize only that area)"><button type="button" class="btn-font-dec" title="Decrease Font">A-</button><span class="font-zoom-val">13px</span><button type="button" class="btn-font-inc" title="Increase Font">A+</button><button type="button" class="btn-font-reset" title="Reset Font">↺</button></div>
+
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Total Target</div>
+            <div class="kpi-value" id="kpiTotalTgt">0.00</div>
+            <div class="kpi-sub">Monthly CTN Target</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">MTD Achievement</div>
+            <div class="kpi-value" id="kpiMtdAch">0.00 <span class="muted">/ 0.00</span></div>
+            <div class="kpi-sub" id="kpiMtdPct">MTD Ach: 0.0%</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Today Target vs Booking</div>
+            <div class="kpi-value" id="kpiTodayBok">0.00 <span class="muted">/ 0.00</span></div>
+            <div class="kpi-sub" id="kpiTodayPct">Today Ach: 0.0%</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Balance &amp; Per Day Req</div>
+            <div class="kpi-value" id="kpiBal">0.00</div>
+            <div class="kpi-sub" id="kpiPerReq">Per Day Req: 0.00</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Unique Coverage</div>
+            <div class="kpi-value" id="kpiCoverage">0.0%</div>
+            <div class="kpi-sub" id="kpiOutlets">0 / 0 Shops</div>
+          </div>
+        </div>
+
+        <div id="captureZone" class="capture-zone">
+          <div class="table-wrap">
+            <table id="brandTable">
+              <thead>
+                <tr class="brand-title-row">
+                  <th colspan="10" class="left brand-board-th">
+                    <div class="brand-board-flex">
+                      <div>
+                        <div id="boardHeading" class="brand-board-title">SALES MONITORING BOARD KARACHI — ALL TSO</div>
+                        <div id="boardSubheading" class="brand-board-sub">DSR: ALL DSR | Time Gone: 25.9% (7 / 27 Days)</div>
+                      </div>
+                      <div class="legend-pills">
+                        <span class="pill green">&ge; 100% On Track</span>
+                        <span class="pill amber">75%–99% Watch</span>
+                        <span class="pill red">&lt; 75% Action Needed</span>
+                      </div>
+                    </div>
+                  </th>
+                </tr>
+                <tr>
+                  <th data-sort="brand" class="left">BRAND</th>
+                  <th data-sort="totalTgt">TOTAL TGT</th>
+                  <th data-sort="mtdAch">MTD ACH</th>
+                  <th data-sort="mtdPct">MTD %</th>
+                  <th data-sort="todayTgt">Today TGT</th>
+                  <th data-sort="todayBooking">Today Booking</th>
+                  <th data-sort="todayPct">Today %</th>
+                  <th data-sort="bal">BAL</th>
+                  <th data-sort="perReq">PER REQ</th>
+                  <th data-sort="uniqueCoverage">UNIQUE COVERAGE</th>
+                </tr>
+              </thead>
+              <tbody id="brandTableBody"></tbody>
+              <tfoot id="brandTableFoot"></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: DSR LEADERBOARD -->
+      <section id="tab-dsr" class="tab-panel">
+        <div class="dsr-top-strip">
+          <div class="dsr-title-card">
+            <div>
+              <h2 id="dsrHeroTitle">TARGET VS ACHIEVEMENT SUMMARY</h2>
+              <p class="subtitle" style="color: #cbd5e1; margin-top: 2px;">Outlet List + Sales Dump (DSS) + Order Booking vs Exe (S&amp;D Pro)</p>
+            </div>
+            <div class="dsr-title-actions">
+              <div class="dsr-view-pills">
+                <button id="btnDsrViewSummary" class="dsr-view-btn active" type="button">Summary</button>
+                <button id="btnDsrViewDivision" class="dsr-view-btn" type="button">Division Wise</button>
+              </div>
+              <button id="btnUploadOutletList" class="btn btn-accent btn-sm" type="button">Upload Outlet List</button>
+              <select id="dsrTabTsoFilter" style="background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.25); padding: 5px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600;"></select>
+              <div class="font-zoom-ctrl" data-report-font-ctrl title="Report Font Size (Click any table/KPI area to resize only that area)"><button type="button" class="btn-font-dec" title="Decrease Font">A-</button><span class="font-zoom-val">13px</span><button type="button" class="btn-font-inc" title="Increase Font">A+</button><button type="button" class="btn-font-reset" title="Reset Font">↺</button></div>
+            </div>
+          </div>
+
+          <div class="dsr-panel-box">
+            <div class="dsr-panel-hdr">DATE RANGE PANEL</div>
+            <div class="dsr-date-body">
+              <div class="dsr-date-field">
+                <label>From Date</label>
+                <input type="date" id="dsrFromDate" />
+              </div>
+              <div class="dsr-date-field">
+                <label>To Date</label>
+                <input type="date" id="dsrToDate" />
+              </div>
+            </div>
+          </div>
+
+          <div class="dsr-panel-box">
+            <div class="dsr-panel-hdr">TIME GONE</div>
+            <div class="dsr-time-grid">
+              <div class="dsr-time-label">Total Days</div>
+              <div class="dsr-time-val"><input type="number" id="dsrTotalDays" min="1" max="31" value="27" /></div>
+              <div class="dsr-time-label">Days Passed</div>
+              <div class="dsr-time-val"><input type="number" id="dsrDaysPassed" min="0" max="31" value="9" /></div>
+              <div class="dsr-time-label">Days Left</div>
+              <div class="dsr-time-val days-left" id="dsrDaysLeft">18</div>
+              <div class="dsr-time-label" style="border-bottom: none;">TIME GONE %</div>
+              <div class="dsr-time-val time-gone-pct" id="dsrTimeGonePct" style="border-bottom: none;">33.3%</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dsr-meta-strip">
+          <span id="dsrBookingDateInfo">Booking vs Exe Dates: Not Loaded</span>
+          <span id="dsrSourceStatus">Outlet List: 0 | CM Sales Dump: 0 | LM Sales Dump: 0 | Order Exe: 0 | Target: 0</span>
+        </div>
+
+        <!-- SUMMARY VIEW TABLE -->
+        <div id="dsrSummaryWrap" class="dsr-table-wrap">
+          <table class="dsr-excel-table" id="dsrSummaryTable">
+            <thead>
+              <tr class="grp-row">
+                <th colspan="4" class="grp-navy">DISTRIBUTOR / DSR METRICS</th>
+                <th colspan="7" class="grp-green">TOTAL TARGET VS ACHIEVEMENT</th>
+                <th colspan="3" class="grp-purple">BOOKING VS EXE</th>
+                <th colspan="6" class="grp-teal">CM VS LM GROWTH</th>
+              </tr>
+              <tr class="sub-row">
+                <th class="left">DSR Name</th>
+                <th>Total Shops</th>
+                <th>Unique Shops</th>
+                <th>Unique %</th>
+                <th>Total Target</th>
+                <th>Total Achiv</th>
+                <th>Achiv Amount</th>
+                <th>Achiv %</th>
+                <th>MTD %</th>
+                <th>BTG</th>
+                <th>RPD</th>
+                <th>Today Booking</th>
+                <th>Yesterday Exe</th>
+                <th>Yesterday RTG</th>
+                <th>CM MTD</th>
+                <th>CM P/Day Avg</th>
+                <th>LM Sales</th>
+                <th>LM P/Day Avg</th>
+                <th>Growth in CTN</th>
+                <th>Growth in %</th>
+              </tr>
+            </thead>
+            <tbody id="dsrSummaryBody"></tbody>
+            <tfoot id="dsrSummaryFoot"></tfoot>
+          </table>
+        </div>
+
+        <!-- DIVISION WISE VIEW TABLE -->
+        <div id="dsrDivisionWrap" class="dsr-table-wrap" style="display: none;">
+          <table class="dsr-excel-table" id="dsrDivisionTable">
+            <thead>
+              <tr class="grp-row">
+                <th class="grp-navy">DISTRIBUTOR / DSR METRICS</th>
+                <th colspan="20" class="grp-navy">DIVISION WISE TARGET VS ACHIEVEMENT</th>
+              </tr>
+              <tr class="sub-row" style="color: #fff;">
+                <th rowspan="2" class="left" style="vertical-align: middle;">DSR Name</th>
+                <th colspan="5" class="grp-blue" style="color: #fff;">BAKERY (BAK)</th>
+                <th colspan="5" class="grp-green" style="color: #fff;">BISCUITS (BIS)</th>
+                <th colspan="5" class="grp-amber" style="color: #fff;">CONFECTIONERY (CONF)</th>
+                <th colspan="5" class="grp-darkgreen" style="color: #fff;">TOTAL (ALL DIVISIONS)</th>
+              </tr>
+              <tr class="sub-row-3">
+                <th>Target</th><th>Achiv</th><th>BTG</th><th>Achiv %</th><th>RPD</th>
+                <th>Target</th><th>Achiv</th><th>BTG</th><th>Achiv %</th><th>RPD</th>
+                <th>Target</th><th>Achiv</th><th>BTG</th><th>Achiv %</th><th>RPD</th>
+                <th>Target</th><th>Achiv</th><th>BTG</th><th>Achiv %</th><th>RPD</th>
+              </tr>
+            </thead>
+            <tbody id="dsrDivisionBody"></tbody>
+            <tfoot id="dsrDivisionFoot"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 3: SKU DETAILS -->
+      <section id="tab-skus" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>SKU-Wise Target &amp; Today Booking</h2>
+            <p class="subtitle">Inspect raw Target vs Achievement and Today MF DSR Wise SKU Booking</p>
+          </div>
+          <div class="sku-filters" style="align-items: center; flex-wrap: wrap;">
+            <button id="btnSkuViewRaw" class="btn btn-primary btn-sm" type="button">SKU Wise</button>
+            <button id="btnSkuViewDivision" class="btn btn-secondary btn-sm" type="button">Division Wise</button>
+            <select id="skuDatasetSelect">
+              <option value="booking" selected>Today Booking (MF DSR Wise SKU)</option>
+              <option value="target">Target VS Achievement</option>
+            </select>
+            <select id="skuBrandFilter">
+              <option value="ALL">All Brands</option>
+            </select>
+            <input type="text" id="skuSearchInput" placeholder="Search DSR or SKU..." />
+            <div class="font-zoom-ctrl" data-report-font-ctrl title="Report Font Size (Click any table/KPI area to resize only that area)"><button type="button" class="btn-font-dec" title="Decrease Font">A-</button><span class="font-zoom-val">13px</span><button type="button" class="btn-font-inc" title="Increase Font">A+</button><button type="button" class="btn-font-reset" title="Reset Font">↺</button></div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="skuTable">
+            <thead id="skuTableHead"></thead>
+            <tbody id="skuTableBody"></tbody>
+            <tfoot id="skuTableFoot"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 4: ZERO PURCHASE REPORT -->
+      <section id="tab-zeropurchase" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2 id="zpHeading">Shop Level Overall Zero Purchase Report</h2>
+            <p id="zpSubheading" class="subtitle">Outlet List (SHOPDATA) vs CM Sales Dump (SALESDUMP) — DSR Summary &amp; Shop Details</p>
+          </div>
+          <div class="sku-filters" style="align-items: center; flex-wrap: wrap;">
+            <button id="btnZeroViewOverall" class="btn btn-primary btn-sm" type="button">Overall</button>
+            <button id="btnZeroViewBrand" class="btn btn-secondary btn-sm" type="button">Brand Wise</button>
+            <div class="divider-v" style="height: 24px;"></div>
+            <button id="btnZeroShowAll" class="btn btn-primary btn-sm" type="button">Show All Shops</button>
+            <button id="btnZeroShowZeroOnly" class="btn btn-secondary btn-sm" type="button">Show Zero Only</button>
+            <button id="btnZeroShowPurchased" class="btn btn-secondary btn-sm" type="button">Purchased Only</button>
+            <select id="zeroDsrFilter">
+              <option value="ALL">All DSRs</option>
+            </select>
+            <select id="zeroBrandFilter" style="display: none;">
+              <option value="NONE" selected>-- No Selection --</option>
+              <option value="ALL">All Brands</option>
+            </select>
+            <select id="zeroSectionFilter">
+              <option value="ALL">All Sections</option>
+            </select>
+            <select id="zeroSortFilter">
+              <option value="default">Sort: Default</option>
+              <option value="pop_asc">Pop Name (A &rarr; Z)</option>
+              <option value="pop_desc">Pop Name (Z &rarr; A)</option>
+              <option value="section_asc">Section (A &rarr; Z)</option>
+              <option value="dsr_asc">DSR Name (A &rarr; Z)</option>
+              <option value="code_asc">Pop Code (A &rarr; Z)</option>
+            </select>
+            <input type="text" id="zeroSearchInput" placeholder="Search Pop Code, Name, Section..." />
+            <button id="btnZeroUploadOutlet" class="btn btn-accent btn-sm" type="button">Upload Outlet List</button>
+            <div class="font-zoom-ctrl" data-report-font-ctrl title="Report Font Size (Click any table/KPI area to resize only that area)"><button type="button" class="btn-font-dec" title="Decrease Font">A-</button><span class="font-zoom-val">13px</span><button type="button" class="btn-font-inc" title="Increase Font">A+</button><button type="button" class="btn-font-reset" title="Reset Font">↺</button></div>
+          </div>
+        </div>
+
+        <div class="zp-kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Total Shops</div>
+            <div class="kpi-value" id="zpTotalShops">0</div>
+            <div class="kpi-sub">Unique Outlets in List</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Purchased Shops</div>
+            <div class="kpi-value" id="zpPurchasedShops" style="color: var(--green-text);">0</div>
+            <div class="kpi-sub">Active in Sales Dump (Qty &gt; 0)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Zero Purchase Shops</div>
+            <div class="kpi-value" id="zpZeroShops" style="color: var(--red-text);">0</div>
+            <div class="kpi-sub">No Purchase Yet</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Buying Ratio %</div>
+            <div class="kpi-value" id="zpBuyingRatio">0.0%</div>
+            <div class="kpi-sub" id="zpSourceMeta">Outlet List: 0 | Sales Dump: 0</div>
+          </div>
+        </div>
+
+        <div id="zeroSplitWrap" class="zp-split-grid">
+          <div class="zp-panel-card">
+            <div class="zp-panel-title">
+              <span>SHOP LEVEL ZERO PURCHASE DETAILS</span>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span id="zpVisibleCount" style="font-size: 11px; color: #cbd5e1;">0 shops</span>
+                <button id="btnZeroCopyShops" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
+              </div>
+            </div>
+            <div class="zp-table-wrap">
+              <table id="zeroShopTable">
+                <thead>
+                  <tr>
+                    <th class="left">POP CODE</th>
+                    <th class="left">POP NAME</th>
+                    <th class="left">DSR NAME</th>
+                    <th class="left">SECTION</th>
+                    <th>PURCHASE STATUS</th>
+                    <th>ACTIVE BRANDS</th>
+                  </tr>
+                </thead>
+                <tbody id="zeroShopBody"></tbody>
+                <tfoot id="zeroShopFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+
+          <div class="zp-panel-card">
+            <div class="zp-panel-title">
+              <span>DSR PERFORMANCE SUMMARY</span>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 11px; color: #cbd5e1;">Buying Rate %</span>
+                <button id="btnZeroCopyDsr" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
+              </div>
+            </div>
+            <div class="zp-table-wrap">
+              <table id="zeroDsrTable">
+                <thead>
+                  <tr>
+                    <th class="left">DSR NAME</th>
+                    <th>TOTAL SHOPS</th>
+                    <th>PURCHASED</th>
+                    <th>ZERO SHOPS</th>
+                    <th>BUYING RATE</th>
+                  </tr>
+                </thead>
+                <tbody id="zeroDsrBody"></tbody>
+                <tfoot id="zeroDsrFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+        <!-- BRAND WISE ZERO PURCHASE TABLE -->
+        <div id="zeroBrandWrap" class="zp-panel-card" style="display: none;">
+          <div class="zp-panel-title">
+            <span>BRAND PERFORMANCE &amp; ZERO PURCHASE TRACKER</span>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span id="zpBrandVisibleCount" style="font-size: 11px; color: #cbd5e1;">0 shops</span>
+              <button id="btnZeroCopyBrand" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
+            </div>
+          </div>
+          <div class="zp-table-wrap">
+            <table id="zeroBrandTable">
+              <thead id="zeroBrandHead"></thead>
+              <tbody id="zeroBrandBody"></tbody>
+              <tfoot id="zeroBrandFoot"></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: KPI'S REPORT -->
+      <section id="tab-kpi" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>KPI's Report — Productivity, Drop Size &amp; Throughput</h2>
+            <p id="kpiSubtitle" class="subtitle">Outlet List (SHOPDATA) + CM Sales Dump (SALESDUMP) — Division, Brand &amp; SKU Filters</p>
+          </div>
+          <div class="sku-filters" style="align-items: center; flex-wrap: wrap;">
+            <button id="btnKpiPeriodCm" class="btn btn-primary btn-sm" type="button">CM</button>
+            <button id="btnKpiPeriodLm" class="btn btn-secondary btn-sm" type="button">LM</button>
+            <div class="divider-v" style="height: 24px;"></div>
+            <select id="kpiDivisionFilter">
+              <option value="ALL">All Divisions</option>
+              <option value="BAKERY">BAKERY</option>
+              <option value="BISCUITS">BISCUITS</option>
+              <option value="CONFECTIONERY">CONFECTIONERY</option>
+            </select>
+            <select id="kpiBrandFilter">
+              <option value="ALL">All Brands</option>
+            </select>
+            <select id="kpiSkuFilter" style="max-width: 240px;">
+              <option value="ALL">All SKUs</option>
+            </select>
+            <select id="kpiTsoFilter">
+              <option value="ALL TSO">ALL TSO</option>
+            </select>
+            <input type="text" id="kpiSearchInput" placeholder="Search DSR..." />
+            <button id="btnCopyKpiImage" class="btn btn-sm" type="button" style="background:#0369a1;color:#fff;font-weight:800;">📷 Copy Image</button>
+            <div class="font-zoom-ctrl" data-report-font-ctrl title="Report Font Size (Click any table/KPI area to resize only that area)"><button type="button" class="btn-font-dec" title="Decrease Font">A-</button><span class="font-zoom-val">13px</span><button type="button" class="btn-font-inc" title="Increase Font">A+</button><button type="button" class="btn-font-reset" title="Reset Font">↺</button></div>
+          </div>
+        </div>
+
+        <div class="zp-kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Covered Outlets</div>
+            <div class="kpi-value" id="kpiRepCovered">0</div>
+            <div class="kpi-sub">Total Unique Outlets (Shop Data)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Productive Outlets</div>
+            <div class="kpi-value" id="kpiRepProductive" style="color: var(--green-text);">0</div>
+            <div class="kpi-sub" id="kpiRepProductivity">Productivity: 0.0%</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Zero Purchase Outlets</div>
+            <div class="kpi-value" id="kpiRepZero" style="color: var(--red-text);">0</div>
+            <div class="kpi-sub" id="kpiRepMeta">Sales Dump: 0 rows</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Drop Size &amp; Throughput</div>
+            <div class="kpi-value" id="kpiRepDropSize">0</div>
+            <div class="kpi-sub" id="kpiRepThroughput">Throughput (Value): 0 | SKU/Bill: 0.0</div>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="max-height: calc(100vh - 285px);">
+          <table id="kpiReportTable">
+            <thead>
+              <tr class="kpi-blue-banner-row">
+                <th id="kpiTableBlueHeader" colspan="9" style="background:#1e3a8a;color:#ffffff;text-align:center;padding:10px 12px;font-size:13px;font-weight:800;letter-spacing:0.3px;">KPI'S REPORT — PRODUCTIVITY, DROP SIZE &amp; THROUGHPUT | Filters: CM</th>
+              </tr>
+              <tr>
+                <th class="left">DSR Name</th>
+                <th>Covered Outlets</th>
+                <th>Productive Outlets</th>
+                <th>Productivity</th>
+                <th>Zero Purchase Outlets</th>
+                <th>SKU/Bill (CM)</th>
+                <th>SKU/Bill (LM)</th>
+                <th>Drop Size</th>
+                <th>Throughput (Value)</th>
+              </tr>
+            </thead>
+            <tbody id="kpiReportBody"></tbody>
+            <tfoot id="kpiReportFoot"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 5B: TODAY PLAN -->
+      <section id="tab-todayplan" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Today Plan &amp; WhatsApp SMS</h2>
+            <p class="subtitle" id="todayPlanSubtitle">System Date &amp; Brand Tracker se auto-updated — TSE (Asad / Waqas) &amp; TSM (Danish Raees)</p>
+          </div>
+          <div class="toolbar">
+            <select id="todayPlanTsoFilter" title="TSE / TSM Filter">
+              <option value="ALL TSO">ALL (TSM + TSEs)</option>
+            </select>
+            <select id="todayPlanSamplingBrand" title="Sampling Brand Select Karein">
+              <option value="BUTTER SCOTCH">BUTTER SCOTCH</option>
+            </select>
+            <select id="todayPlanSamplingSku" title="Sampling SKU Select Karein (All SKUs ya kisi 1 SKU)" style="max-width: 230px;">
+              <option value="ALL SKUS">ALL SKUS (Brand Total)</option>
+            </select>
+            <input type="text" id="todayPlanDistInput" value="Rehman Enterprises BR2 - Karachi" placeholder="Dist Name..." style="min-width: 210px;" />
+            <input type="text" id="todayPlanDateInput" placeholder="14 Dec 26" style="width: 105px;" />
+            <button id="btnToggleTpBreakdown" class="btn btn-secondary btn-sm" type="button">Show DSR Breakdown</button>
+            <div class="font-zoom-ctrl" data-report-font-ctrl>
+              <button type="button" class="btn-font-dec" title="Selected Cells Font Chhota Karein">A-</button>
+              <span class="font-zoom-val">13px</span>
+              <button type="button" class="btn-font-inc" title="Selected Cells Font Bada Karein">A+</button>
+              <button type="button" class="btn-font-reset" title="Reset Selected / Table Font">↺</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="zp-kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">RETAIL DSRs (<span id="tpRetailDsrCount">10</span>)</div>
+            <div class="kpi-value" id="tpRetailBooking">0</div>
+            <div class="kpi-sub" id="tpRetailSub">Merge: 0 | Segregation: 0 CTN</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">WS DSRs (<span id="tpWsDsrCount">2</span>)</div>
+            <div class="kpi-value" id="tpWsBooking">0</div>
+            <div class="kpi-sub" id="tpWsSub">Wholesale Booking (CTN)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">SEGREGATION DSRs (<span id="tpSegDsrCount">2</span>)</div>
+            <div class="kpi-value" id="tpSegBooking">0</div>
+            <div class="kpi-sub" id="tpSegSub">Zia-ul-Haq BISC + Rafi Ali CONF</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">TOTAL DIST BOOKING</div>
+            <div class="kpi-value" id="tpTotalBooking">0</div>
+            <div class="kpi-sub" id="tpTotalSub">Bills: 0 | Retail + WS</div>
+          </div>
+        </div>
+
+        <div class="zp-panel-card" style="margin-bottom: 14px;">
+          <div class="zp-panel-title">
+            <span>TSE / TSM WISE TODAY PLAN (FROM BRAND TRACKER)</span>
+            <span id="tpTsePlanMeta" style="font-size: 11px; font-weight: 600; color: #93c5fd;">TSM: Danish Raees | TSE: Asad Ali, Waqas Khan</span>
+          </div>
+          <div class="table-wrap" style="border: none; border-radius: 0;">
+            <table id="tpTsePlanTable">
+              <thead>
+                <tr>
+                  <th class="left">TSE / TSM Name</th>
+                  <th>DSR Count</th>
+                  <th>TGT</th>
+                  <th>ACH</th>
+                  <th>ACH in %</th>
+                  <th>RPD</th>
+                  <th>Today Plan</th>
+                  <th>Retail Plan</th>
+                  <th>W/S Plan</th>
+                </tr>
+              </thead>
+              <tbody id="tpTsePlanBody"></tbody>
+              <tfoot id="tpTsePlanFoot"></tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div class="tp-sms-grid-4">
+          <div class="zp-panel-card">
+            <div class="zp-panel-title">
+              <span>1. CATEGORY ASKING VS BOOKING SMS</span>
+              <button id="btnTodayPlanCopyCat" class="btn btn-primary btn-xs" type="button">Copy SMS 1</button>
+            </div>
+            <div class="tp-msg-wrap">
+              <textarea id="todayPlanCatMsgPreview" class="tp-msg-box" readonly></textarea>
+            </div>
+          </div>
+
+          <div class="zp-panel-card">
+            <div class="zp-panel-title">
+              <span>2. DIST / DSR SUMMARY SMS</span>
+              <button id="btnTodayPlanCopySide" class="btn btn-primary btn-xs" type="button">Copy SMS 2</button>
+            </div>
+            <div class="tp-msg-wrap">
+              <textarea id="todayPlanMsgPreview" class="tp-msg-box" readonly></textarea>
+            </div>
+          </div>
+
+          <div class="zp-panel-card">
+            <div class="zp-panel-title">
+              <span>3. SAMPLING BRAND SMS</span>
+              <button id="btnTodayPlanCopySampling" class="btn btn-primary btn-xs" type="button">Copy SMS 3</button>
+            </div>
+            <div class="tp-msg-wrap">
+              <textarea id="todayPlanSamplingMsgPreview" class="tp-msg-box" readonly></textarea>
+            </div>
+          </div>
+
+          <div class="zp-panel-card">
+            <div class="zp-panel-title">
+              <span>4. TSE / TSM TODAY BOOKING SMS</span>
+              <button id="btnTodayPlanCopyTsePlan" class="btn btn-primary btn-xs" type="button">Copy SMS 4</button>
+            </div>
+            <div class="tp-msg-wrap">
+              <textarea id="todayPlanTsePlanMsgPreview" class="tp-msg-box" readonly></textarea>
+            </div>
+          </div>
+
+          <div class="zp-panel-card" style="grid-column: 1 / -1;">
+            <div class="zp-panel-title">
+              <span>5. TSE / TSM TODAY PLAN SMS (FROM BRAND TRACKER)</span>
+              <button id="btnTodayPlanCopyTseOnlyPlan" class="btn btn-primary btn-xs" type="button">Copy SMS 5</button>
+            </div>
+            <div class="tp-msg-wrap">
+              <textarea id="todayPlanTseOnlyPlanMsgPreview" class="tp-msg-box" readonly></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div id="tpBreakdownCard" class="zp-panel-card" style="display: none; margin-top: 14px;">
+          <div class="zp-panel-title">
+            <span>DSR-WISE TODAY BOOKING BREAKDOWN</span>
+            <span id="tpTableMeta" style="font-size: 11px; font-weight: 600; color: #93c5fd;">0 DSRs</span>
+          </div>
+          <div class="table-wrap" style="max-height: calc(100vh - 360px); border: none; border-radius: 0;">
+            <table id="todayPlanTable">
+              <thead>
+                <tr>
+                  <th class="left">DSR Name</th>
+                  <th class="left">Category</th>
+                  <th>Today Booking (CTN)</th>
+                  <th>Bills</th>
+                </tr>
+              </thead>
+              <tbody id="todayPlanBody"></tbody>
+              <tfoot id="todayPlanFoot"></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: TSO MAPPING -->
+      <!-- TAB 5D: STOCK REPORT -->
+      <section id="tab-stockreport" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>STOCK Report &amp; Executive Dashboard</h2>
+            <p class="subtitle">Stock_Data + TODAY_DISPATCH (KHI &ndash; REHMAN ENT-BR2) + Mapping &amp; Brand Order Engine</p>
+          </div>
+          <div class="toolbar" style="flex-wrap: wrap;">
+            <button id="btnStockUpdateReport" class="btn btn-primary btn-sm" type="button" style="background: #0f172a;">UPDATE REPORT</button>
+            <button id="btnStockMappingManager" class="btn btn-primary btn-sm" type="button" style="background: #1d4ed8;">MAPPING MANAGER</button>
+            <button id="btnStockBrandOrder" class="btn btn-primary btn-sm" type="button" style="background: #0d9488;">BRAND ORDER</button>
+            <button id="btnStockHideForm" class="btn btn-primary btn-sm" type="button" style="background: #4f46e5;">SKU HIDE FORM</button>
+            <button id="btnStockHideCols" class="btn btn-secondary btn-sm" type="button">HIDE E:G</button>
+            <button id="btnStockUnhideCols" class="btn btn-secondary btn-sm" type="button">UNHIDE E:G</button>
+            <div class="font-zoom-ctrl" data-report-font-ctrl>
+              <button type="button" class="btn-font-dec" title="Selected Cells Font Chhota Karein">A-</button>
+              <span class="font-zoom-val">13px</span>
+              <button type="button" class="btn-font-inc" title="Selected Cells Font Bada Karein">A+</button>
+              <button type="button" class="btn-font-reset" title="Reset Selected / Table Font">↺</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-bottom: 14px;">
+          <div class="kpi-card">
+            <div class="kpi-label">QTY IN CTN</div>
+            <div class="kpi-value" id="srTotalCtn">0.00</div>
+            <div class="kpi-sub" id="srStockMeta">Stock_Data: 0 rows</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">QTY IN BOX</div>
+            <div class="kpi-value" id="srTotalBox">0.00</div>
+            <div class="kpi-sub">Converted by Pack Size</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">DISPATCH QTY</div>
+            <div class="kpi-value" id="srTotalDisp">0.00</div>
+            <div class="kpi-sub" id="srDispMeta">TODAY_DISPATCH: 0 rows</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">GRAND TOTAL QTY</div>
+            <div class="kpi-value" id="srGrandTotal">0.00</div>
+            <div class="kpi-sub" id="srMissingMeta">Missing Codes: 0</div>
+          </div>
+        </div>
+
+        <div class="sr-split-grid">
+          <div class="zp-panel-card sr-report-card">
+            <div class="zp-panel-title">
+              <span>STOCK_REPORT (EXECUTIVE VIEW)</span>
+              <span id="srTableMeta" style="font-size: 11px; font-weight: 600; color: #93c5fd;">0 SKUs</span>
+            </div>
+            <div class="table-wrap">
+              <table id="stockReportTable">
+                <thead>
+                  <tr>
+                    <th class="left">Brand Name</th>
+                    <th>SKU Code</th>
+                    <th class="left">Product Name</th>
+                    <th class="col-efg">QTY in CTN</th>
+                    <th class="col-efg">QTY in BOX</th>
+                    <th class="col-efg">Dispatch QTY</th>
+                    <th>Total QTY</th>
+                  </tr>
+                </thead>
+                <tbody id="stockReportBody"></tbody>
+                <tfoot id="stockReportFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+
+          <div class="zp-panel-card sr-missing-card">
+            <div class="zp-panel-title" style="background: #991b1b;">
+              <span>MISSING MATERIAL CODE (UNMAPPED DISPATCH)</span>
+              <span id="srMissingCountBadge" style="font-size: 11px; font-weight: 700; color: #fecaca;">0 Missing</span>
+            </div>
+            <div class="table-wrap">
+              <table id="stockMissingTable">
+                <thead>
+                  <tr>
+                    <th>Missing Material Code</th>
+                    <th class="left">SKU / Product Name</th>
+                    <th>Missing Dispatch QTY</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="stockMissingBody"></tbody>
+                <tfoot id="stockMissingFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-mapping" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>TSE / TSM &rarr; DSR Mapping Manager</h2>
+            <p class="subtitle">Assign DSRs to TSEs (Asad Ali, Waqas Khan) &amp; TSM (Danish Raees). Unmapped DSRs from newly uploaded files appear automatically.</p>
+          </div>
+          <div class="action-buttons">
+            <button id="btnBackToPortals" class="btn btn-secondary">&larr; Portals &amp; Login</button>
+            <button id="btnAddTso" class="btn btn-secondary">+ Add TSO</button>
+            <button id="btnResetMapping" class="btn btn-danger">Reset Default Mapping</button>
+            <button id="btnSaveMapping" class="btn btn-primary">Save Mapping</button>
+          </div>
+        </div>
+        <div id="mappingContainer" class="mapping-grid"></div>
+      </section>
+
+      <!-- TAB 6: PORTALS & LOGIN -->
+      <section id="tab-autosync" class="tab-panel">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:10px;border-radius:10px;background:rgba(15,23,42,0.06);border:1px solid var(--border);flex-wrap:wrap;">
+          <span style="font-size:12px;font-weight:700;">🔓 Portals &amp; Login Unlocked (Password Protected)</span>
+          <div style="display:flex;gap:6px;">
+            <button id="btnChangePortalsPin" class="btn btn-secondary btn-sm" type="button">🔑 Change Password</button>
+            <button id="btnLockPortalsNow" class="btn btn-sm" type="button" style="background:#b91c1c;color:#fff;font-weight:700;">🔒 Lock Now</button>
+          </div>
+        </div>
+        <div class="panel-header">
+          <div>
+            <h2>Portals &amp; Auto-Fetch</h2>
+            <p class="subtitle">User ID aur Password save karein, S&amp;D Pro aur DSS dono alag-alag window me khol sakte hain — ya har report card ke corner se Manual Upload bhi kar sakte hain.</p>
+          </div>
+          <div class="action-buttons" style="flex-wrap: wrap;">
+            <button id="btnOpenTsoMapping" class="btn btn-secondary">TSO Mapping</button>
+            <button id="btnOpenDssLm" class="btn btn-primary">Fetch LM Sales Dump (DSS)</button>
+            <button id="btnUploadLmDump" class="btn btn-accent">Upload LM Sales Dump (Excel)</button>
+            <button id="btnImportManual" class="btn btn-secondary">Import Excel / Outlet List</button>
+          </div>
+        </div>
+
+        <!-- Auto-Watch Folder (Folder Catching) -->
+        <div class="zp-panel-card" style="margin-bottom: 14px; padding: 12px 16px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+            <div>
+              <div style="font-size: 13px; font-weight: 800; color: var(--text);">Auto-Watch Folder (Folder Catching &mdash; Latest Date &amp; Time)</div>
+              <div id="watchFolderPathText" class="subtitle" style="margin-top: 2px;">Koi folder select nahi hai &mdash; Destination Folder select karein (e.g. Downloads)</div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Reports: Sales Dump, MF - Order Booking Vs Execution Report, Target VS Achievement Brand Wise Tabular, DSR Wise Brand Wise Productivity Tracker, MF SKU And Div Wise Stock Current Balance, Today Dispatch (Date File)</div>
+            </div>
+            <div class="action-buttons" style="flex-wrap: wrap;">
+              <button id="btnSelectWatchFolder" class="btn btn-primary btn-sm" type="button">Select Destination Folder</button>
+              <button id="btnScanWatchFolder" class="btn btn-accent btn-sm" type="button">Scan Latest Now</button>
+              <button id="btnClearWatchFolder" class="btn btn-secondary btn-sm" type="button">Stop Watching</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Built-in Background Auto-Schedule & System Tray -->
+        <div class="zp-panel-card" style="margin-bottom: 14px; padding: 12px 16px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="font-size: 13px; font-weight: 800; color: var(--text);">⏰ Built-in Background Auto-Schedule (System Tray + Auto-Sync)</div>
+              <div class="subtitle" style="margin-top:2px;">Set kiye gaye time par app khud Watch Folder scan karke reports update aur Firebase cloud sync kar degi — chahe window band (Tray mein) ho.</div>
+            </div>
+            <button id="btnSaveAutoSchedule" class="btn btn-primary btn-sm" type="button">💾 Save Schedule</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:10px;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;">
+              <input id="schedEnabled" type="checkbox" /> Enable Auto-Schedule
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;">
+              <input id="schedRunInTray" type="checkbox" checked /> Background Tray Mode (Close karne par Tray mein chalti rahe)
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;">
+              <input id="schedStartWithWin" type="checkbox" /> Start with Windows
+            </label>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;">
+            <label style="font-size:12px;font-weight:700;">Time 1: <input id="schedTime1" type="time" value="09:00" /></label>
+            <label style="font-size:12px;font-weight:700;">Time 2: <input id="schedTime2" type="time" value="14:00" /></label>
+            <label style="font-size:12px;font-weight:700;">Time 3: <input id="schedTime3" type="time" value="19:00" /></label>
+            <span id="schedStatusText" style="font-size:11.5px;color:var(--text-muted);font-weight:600;"></span>
+          </div>
+        </div>
+
+        <!-- Report Sync Status Cards -->
+        <div id="reportStatusBar" class="report-buttons-bar"></div>
+
+        <!-- 2 Portal Cards: S&D Pro & DSS -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px;">
+          <!-- S&D Pro Portal Card -->
+          <div class="sidebar-card">
+            <div class="steps-header" style="margin-bottom: 12px;">
+              <div>
+                <h3>S&amp;D Pro Portal</h3>
+                <p class="subtitle">MF DSR Wise SKU wise &amp; Order Booking Vs Exe reports yahan se download karein</p>
+              </div>
+              <button id="btnOpenSndPortal" class="btn btn-accent btn-sm">Open S&amp;D Pro</button>
+            </div>
+
+            <div class="control-group" style="margin-bottom: 10px;">
+              <label>Portal URL</label>
+              <input type="text" id="sndUrl" />
+            </div>
+            <div class="control-group" style="margin-bottom: 10px;">
+              <label>Distributor ID</label>
+              <input type="text" id="sndDistributorId" placeholder="Enter Distributor ID (e.g. 102336)" />
+            </div>
+            <div class="control-group" style="margin-bottom: 10px;">
+              <label>User ID</label>
+              <input type="text" id="sndUserId" placeholder="Enter S&D Pro User ID" />
+            </div>
+            <div class="control-group" style="margin-bottom: 14px;">
+              <label>Password</label>
+              <div style="display: flex; gap: 8px;">
+                <input type="password" id="sndPassword" placeholder="Enter S&D Pro Password" style="flex: 1;" />
+                <button type="button" class="btn btn-secondary btn-sm toggle-pwd-btn" data-target="sndPassword">Show</button>
+              </div>
+            </div>
+
+            <div class="action-buttons">
+              <button id="btnSaveSnd" class="btn btn-primary btn-sm">Save Credentials</button>
+              <button id="btnOpenSndCard" class="btn btn-accent btn-sm">Open Link &amp; Auto-Fill</button>
+            </div>
+          </div>
+
+          <!-- DSS Portal Card -->
+          <div class="sidebar-card">
+            <div class="steps-header" style="margin-bottom: 12px;">
+              <div>
+                <h3>DSS Portal (Centegy)</h3>
+                <p class="subtitle">Target VS Achievement, Productivity &amp; CM / LM Sales Dump yahan se download karein</p>
+              </div>
+              <button id="btnOpenDssPortal" class="btn btn-primary btn-sm">Open DSS</button>
+            </div>
+
+            <div class="control-group" style="margin-bottom: 10px;">
+              <label>Portal URL</label>
+              <input type="text" id="dssUrl" />
+            </div>
+            <div class="control-group" style="margin-bottom: 10px;">
+              <label>User ID</label>
+              <input type="text" id="dssUserId" placeholder="Enter DSS User ID" />
+            </div>
+            <div class="control-group" style="margin-bottom: 14px;">
+              <label>Password</label>
+              <div style="display: flex; gap: 8px;">
+                <input type="password" id="dssPassword" placeholder="Enter DSS Password" style="flex: 1;" />
+                <button type="button" class="btn btn-secondary btn-sm toggle-pwd-btn" data-target="dssPassword">Show</button>
+              </div>
+            </div>
+
+            <div class="action-buttons" style="flex-wrap: wrap;">
+              <button id="btnSaveDss" class="btn btn-primary btn-sm">Save Credentials</button>
+              <button id="btnOpenDssCard" class="btn btn-accent btn-sm">Open DSS (CM)</button>
+              <button id="btnOpenDssLmCard" class="btn btn-secondary btn-sm">Open DSS (LM Sales Dump)</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: PRICE STRUCTURE -->
+      <section id="tab-pricestructure" class="tab-panel">
+        <div class="ps-banner">
+          <div>
+            <h2>REHMAN ENTERPRISES BR2 - KARACHI &nbsp;|&nbsp; COMPLETE PRICE LIST &amp; NET MARGIN ANALYSIS</h2>
+            <p class="ps-sub">H#KMC 718 A, KESC 118, GALI 9, MAKHDOOM SHAH COLONY, SEC 11.5, ORANGI TOWN KHI &nbsp;|&nbsp; STRN: 42401-6953277-3 &nbsp;|&nbsp; Net Margin = (Consumer MRP - Net Landing Cost) / Consumer MRP</p>
+          </div>
+          <button id="btnPsBackDash" class="btn btn-secondary btn-sm" type="button">&larr; Dashboard</button>
+        </div>
+
+        <div class="toolbar ps-toolbar" style="margin-bottom: 10px; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+          <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+            <button id="btnPsHideMargins" class="btn btn-sm ps-glow-btn" type="button">HIDE MARGINS</button>
+            <button id="btnPsUnhideMargins" class="btn btn-sm ps-glow-btn" type="button">UNHIDE MARGINS</button>
+            <button id="btnPsCopyBakBis" class="btn btn-sm ps-glow-btn ps-glow-cyan" type="button">📷 Copy BAK + BIS</button>
+            <button id="btnPsCopyConf" class="btn btn-sm ps-glow-btn ps-glow-cyan" type="button">📷 Copy CONF</button>
+            <input id="psSearchInput" type="text" placeholder="Search SKU / Product / Group..." style="min-width: 220px;" />
+          </div>
+          <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+            <button id="btnPsDownloadHtml" class="btn btn-sm ps-glow-btn ps-glow-cyan" type="button">📱 Download Mobile HTML</button>
+            <button id="btnPsExportSchemes" class="btn btn-sm ps-glow-btn ps-glow-emerald" type="button">⬇ Download Scheme Excel</button>
+            <button id="btnPsImportSchemes" class="btn btn-sm ps-glow-btn ps-glow-cyan" type="button">⬆ Upload Scheme Excel</button>
+            <button id="btnPsResetSchemes" class="btn btn-sm ps-glow-btn ps-glow-danger" type="button">RESET SCHEMES (0)</button>
+            <button id="btnPsAddSku" class="btn btn-sm ps-glow-btn ps-glow-emerald" type="button">+ ADD NEW SKU</button>
+            <div class="font-zoom-ctrl" data-report-font-ctrl>
+              <button type="button" class="btn-font-dec" title="Decrease Font">A-</button>
+              <span class="font-zoom-val">12px</span>
+              <button type="button" class="btn-font-inc" title="Increase Font">A+</button>
+              <button type="button" class="btn-font-reset" title="Reset Font">↺</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-wrap ps-table-wrap" id="psTableWrap">
+          <table id="priceStructureTable">
+            <thead>
+              <tr class="ps-tier1">
+                <th colspan="2" style="background:#1e293b;color:#fff;">PRODUCT DETAILS</th>
+                <th colspan="3" style="background:#334155;color:#fff;">CONSUMER MRP (EST.)</th>
+                <th colspan="3" style="background:#1e3a8a;color:#fff;">BASE TP &amp; SCHEMES</th>
+                <th colspan="3" style="background:#b91c1c;color:#fff;">NON-FILER RETAIL RATES (2.5% ADV. TAX)</th>
+                <th colspan="3" class="ps-col-margin" style="background:#991b1b;color:#fff;">NON-FILER RETAIL NET MARGIN %</th>
+                <th colspan="3" style="background:#15803d;color:#fff;">FILER RETAIL RATES (0.5% ADV. TAX)</th>
+                <th colspan="3" class="ps-col-margin" style="background:#166534;color:#fff;">FILER RETAIL NET MARGIN %</th>
+                <th id="psThNfWsGroup" colspan="2" style="background:#b45309;color:#fff;">NON-FILER WS (7% NET)</th>
+                <th id="psThFilerWsGroup" colspan="3" style="background:#1d4ed8;color:#fff;">FILER WS (7% NET)</th>
+              </tr>
+              <tr class="ps-tier2">
+                <th style="background:#1e293b;color:#fff;">SKU</th>
+                <th style="background:#1e293b;color:#fff;width:280px;">Description / Packing</th>
+                <th style="background:#334155;color:#fff;">Unit MRP (Rs.)</th>
+                <th style="background:#334155;color:#fff;">Pack Pcs</th>
+                <th style="background:#334155;color:#fff;">Total Box/Jar MRP</th>
+                <th style="background:#1e3a8a;color:#fff;">Ret. Schem</th>
+                <th style="background:#1e3a8a;color:#fff;">WS Schem</th>
+                <th style="background:#1e3a8a;color:#fff;">Base TP</th>
+                <th style="background:#b91c1c;color:#fff;">NF Ret 3% Rate</th>
+                <th style="background:#b91c1c;color:#fff;">NF Ret 4% Rate</th>
+                <th style="background:#b91c1c;color:#fff;">NF Ret 5% Rate</th>
+                <th class="ps-col-margin" style="background:#991b1b;color:#fff;">NF Ret 3% Margin %</th>
+                <th class="ps-col-margin" style="background:#991b1b;color:#fff;">NF Ret 4% Margin %</th>
+                <th class="ps-col-margin" style="background:#991b1b;color:#fff;">NF Ret 5% Margin %</th>
+                <th style="background:#15803d;color:#fff;">Filer Ret 3% Rate</th>
+                <th style="background:#15803d;color:#fff;">Filer Ret 4% Rate</th>
+                <th style="background:#15803d;color:#fff;">Filer Ret 5% Rate</th>
+                <th class="ps-col-margin" style="background:#166534;color:#fff;">Filer Ret 3% Margin %</th>
+                <th class="ps-col-margin" style="background:#166534;color:#fff;">Filer Ret 4% Margin %</th>
+                <th class="ps-col-margin" style="background:#166534;color:#fff;">Filer Ret 5% Margin %</th>
+                <th style="background:#b45309;color:#fff;">NF WS 7% Rate</th>
+                <th class="ps-col-margin" style="background:#b45309;color:#fff;">NF WS Net Margin %</th>
+                <th style="background:#1d4ed8;color:#fff;">Filer WS 7% Rate</th>
+                <th class="ps-col-margin" style="background:#1d4ed8;color:#fff;">Filer WS Net Margin %</th>
+                <th class="ps-col-margin" style="background:#1d4ed8;color:#fff;">Filer vs NF WS Diff (Rs.)</th>
+              </tr>
+            </thead>
+            <tbody id="priceStructureBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Brand Drill-down Modal -->
+  <div id="brandModal" class="modal hidden">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalTitle">Brand Details</h3>
+          <p id="modalSubtitle" class="subtitle"></p>
+        </div>
+        <button id="btnCloseModal" class="btn btn-secondary">Close</button>
+      </div>
+      <div class="modal-body">
+        <h4>SKU Breakdown (Target vs MTD vs Today Booking)</h4>
+        <div class="table-wrap modal-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="left">SKU DESCRIPTION</th>
+                <th>TOTAL TGT</th>
+                <th>MTD ACH</th>
+                <th>TODAY BOOKING (CTN)</th>
+                <th>BILLS</th>
+              </tr>
+            </thead>
+            <tbody id="modalSkuBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Brand Division Prompt Modal -->
+  <div id="newBrandDivModal" class="modal hidden">
+    <div class="modal-backdrop" id="newBrandDivBackdrop"></div>
+    <div class="modal-card" style="max-width: 640px;">
+      <div class="modal-header">
+        <div>
+          <h3>Naya Brand Detect Hua Hai!</h3>
+          <p class="subtitle">Yeh brand abhi BISCUITS / CONFECTIONERY / BAKERY me mapped nahi hai. Division select karein:</p>
+        </div>
+        <button id="btnCloseNewBrandModal" class="btn btn-secondary btn-sm" type="button">Later</button>
+      </div>
+      <div class="modal-body">
+        <div id="newBrandDivList" class="new-brand-list"></div>
+        <div class="action-buttons" style="justify-content: flex-end; margin-top: 14px;">
+          <button id="btnSaveNewBrandDivs" class="btn btn-primary btn-sm" type="button">Save &amp; Update Reports</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Stock Mapping Manager Modal -->
+  <div id="stockMappingModal" class="modal hidden">
+    <div class="modal-backdrop" id="stockMappingBackdrop"></div>
+    <div class="modal-card" style="max-width: 680px;">
+      <div class="modal-header">
+        <div>
+          <h3>Mapping Manager (SKU Code &harr; Material Code)</h3>
+          <p class="subtitle">Naya SKU &harr; Material Code mapping add ya update karein (131 built-in codes ke ilawa)</p>
+        </div>
+        <button id="btnCloseStockMappingModal" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div class="modal-body">
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 14px;">
+          <div style="flex: 1; min-width: 140px;">
+            <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 4px;">SKU Code (e.g. 401)</label>
+            <input type="text" id="srMapSkuInput" placeholder="SKU Code" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);" />
+          </div>
+          <div style="flex: 1; min-width: 160px;">
+            <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 4px;">Material Code (e.g. 16533)</label>
+            <input type="text" id="srMapMatInput" placeholder="Material Code" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);" />
+          </div>
+          <button id="btnSaveStockMapEntry" class="btn btn-primary btn-sm" type="button">Save Mapping</button>
+        </div>
+        <div class="table-wrap" style="max-height: 300px;">
+          <table>
+            <thead>
+              <tr>
+                <th>SKU Code</th>
+                <th>Material Code</th>
+                <th>Source</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="srMappingListBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stock Brand Order Modal -->
+  <div id="stockBrandOrderModal" class="modal hidden">
+    <div class="modal-backdrop" id="stockBrandOrderBackdrop"></div>
+    <div class="modal-card" style="max-width: 580px;">
+      <div class="modal-header">
+        <div>
+          <h3>Brand Order (Custom Priority Rearrange)</h3>
+          <p class="subtitle">Jis brand ko sabse upar rakhna hai uske saamne 1, 2, 3 likhein; baqi BAK &rarr; BIS &rarr; CONF order me rahenge.</p>
+        </div>
+        <button id="btnCloseStockBrandOrderModal" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div class="modal-body">
+        <div id="srBrandOrderList" class="new-brand-list"></div>
+        <div class="action-buttons" style="justify-content: flex-end; margin-top: 14px;">
+          <button id="btnClearStockBrandOrder" class="btn btn-secondary btn-sm" type="button">Reset Default Order</button>
+          <button id="btnSaveStockBrandOrder" class="btn btn-primary btn-sm" type="button">Save &amp; Update Report</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stock SKU Hide Form Modal -->
+  <div id="stockHideModal" class="modal hidden">
+    <div class="modal-backdrop" id="stockHideBackdrop"></div>
+    <div class="modal-card" style="max-width: 660px;">
+      <div class="modal-header">
+        <div>
+          <h3>SKU Hide Form</h3>
+          <p class="subtitle">Jo SKU ya Brand Total hide karna ho use check karein (permanently save rahega)</p>
+        </div>
+        <button id="btnCloseStockHideModal" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div class="modal-body">
+        <div style="display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;">
+          <input type="text" id="srHideSearchInput" placeholder="Search SKU, Product ya Brand Total..." style="flex: 1; min-width: 200px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);" />
+          <button id="btnStockUnhideAll" class="btn btn-secondary btn-sm" type="button">Uncheck All (Show All)</button>
+        </div>
+        <div id="srHideCheckList" class="new-brand-list"></div>
+        <div class="action-buttons" style="justify-content: flex-end; margin-top: 14px;">
+          <button id="btnSaveStockHide" class="btn btn-primary btn-sm" type="button">Apply &amp; Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    (function(){
+      const ov = document.getElementById('mobilePinOverlay');
+      const inp = document.getElementById('mobilePinInput');
+      const btn = document.getElementById('mobilePinBtn');
+      const err = document.getElementById('mobilePinErr');
+      const PIN = localStorage.getItem('mf_mobile_pin') || '3269';
+      if (Number(localStorage.getItem('mf_mobile_unlocked_until') || 0) > Date.now()) {
+        ov.classList.add('hidden');
+      }
+      function tryUnlock() {
+        if ((inp.value || '').trim() === PIN) {
+          localStorage.setItem('mf_mobile_unlocked_until', String(Date.now() + 12 * 3600 * 1000));
+          ov.classList.add('hidden');
+          err.textContent = '';
+        } else {
+          err.textContent = 'Incorrect PIN';
+          inp.value = '';
+          inp.focus();
+        }
+      }
+      btn.addEventListener('click', tryUnlock);
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+      }
+    })();
+  </script>
+  <script src="web-api-shim.js"></script>
+  <script src="app.js"></script>
+  <!-- Add New SKU Modal (Price Structure) -->
+  <div id="psAddSkuModal" class="modal hidden">
+    <div class="modal-backdrop" id="psAddSkuBackdrop"></div>
+    <div class="modal-card" style="max-width: 620px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="psModalTitle">+ ADD NEW SKU (Price Structure)</h3>
+          <p class="subtitle" id="psModalSub">Naya SKU add karein — S&amp;D Pro Tax Engine aur Net Margin automatic calculate hoga</p>
+        </div>
+        <button id="btnClosePsAddModal" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px;">
+        <div>
+          <label class="field-label">Division</label>
+          <select id="psNewDiv" style="width:100%;padding:7px;border-radius:7px;border:1px solid var(--border);background:var(--card);color:var(--text);">
+            <option value="BAKERY">1. BAKERY DIVISION (22% Dynamic GST)</option>
+            <option value="BISCUITS" selected>2. BISCUITS DIVISION (3rd Schedule Fixed GST)</option>
+            <option value="CONFECTIONERY">3. CONFECTIONERY DIVISION (3rd Schedule Fixed GST)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Group Name</label>
+          <select id="psNewGroupSelect" style="width:100%;padding:7px;border-radius:7px;border:1px solid var(--border);background:var(--card);color:var(--text);"></select>
+          <input id="psNewGroupCustom" type="text" class="hidden" placeholder="Naya Group Name likhein..." style="width:100%;margin-top:6px;" />
+        </div>
+        <div>
+          <label class="field-label">SKU Code</label>
+          <input id="psNewSku" type="text" placeholder="e.g. 435" style="width:100%;" />
+        </div>
+        <div>
+          <label class="field-label">Description / Packing</label>
+          <input id="psNewDesc" type="text" placeholder="e.g. MAYFAIR SAMPLE RS.10 (4X24X18)" style="width:100%;" />
+        </div>
+        <div>
+          <label class="field-label">Unit MRP (Rs.) (0 = Auto)</label>
+          <input id="psNewUnitMrp" type="number" step="0.01" value="0" style="width:100%;" />
+        </div>
+        <div>
+          <label class="field-label">Pack Pcs (0 = Auto)</label>
+          <input id="psNewPackPcs" type="number" step="1" value="0" style="width:100%;" />
+        </div>
+        <div>
+          <label class="field-label">Ret. Schem (Rs.)</label>
+          <input id="psNewRetSchem" type="number" step="0.01" value="0" style="width:100%;" />
+        </div>
+        <div>
+          <label class="field-label">WS Schem (Rs.)</label>
+          <input id="psNewWsSchem" type="number" step="0.01" value="0" style="width:100%;" />
+        </div>
+        <div>
+          <label class="field-label">Base TP (Display TP)</label>
+          <input id="psNewBaseTp" type="number" step="0.01" placeholder="e.g. 228.60" style="width:100%;" />
+        </div>
+        <div>
+          <label class="field-label">INV_TP_EXCL (Invoice Excl.)</label>
+          <input id="psNewInvTpExcl" type="number" step="0.01" placeholder="e.g. 191.96" style="width:100%;" />
+        </div>
+        <div>
+          <label class="field-label">FIXED_GST (3rd Schedule)</label>
+          <input id="psNewFixedGst" type="number" step="0.01" placeholder="e.g. 36.61" style="width:100%;" />
+        </div>
+        <div style="display:flex;align-items:flex-end;">
+          <button id="btnSavePsNewSku" class="btn btn-primary" type="button" style="width:100%;background:#2e7d32;">Save SKU to Price Structure</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right-Click Context Menu for Price Structure SKUs -->
+  <div id="psContextMenu" class="ps-context-menu hidden">
+    <button type="button" id="psCtxEditBtn">✏️ Edit SKU</button>
+    <button type="button" id="psCtxDeleteBtn" class="danger">🗑️ Delete SKU</button>
+  </div>
+
+  <!-- Firebase Centralized Cloud Sync Modal -->
+  <div id="firebaseSyncModal" class="modal hidden">
+    <div class="modal-backdrop" id="firebaseSyncBackdrop"></div>
+    <div class="modal-card" style="max-width: 580px;">
+      <div class="modal-header">
+        <div>
+          <h3>☁️ Firebase Centralized Cloud Sync</h3>
+          <p class="modal-sub">Har PC ko ek central Firebase Database se link karein — ek PC par update hote hi baaki PCs auto-update ho jayenge.</p>
+        </div>
+        <button id="btnCloseFirebaseModal" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="ps-form-grid" style="grid-template-columns: 1fr;">
+          <label class="ps-field">
+            <span>Firebase Realtime Database URL</span>
+            <input id="fbDbUrl" type="url" style="width:100%;" placeholder="https://your-project-default-rtdb.firebaseio.com" />
+          </label>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+            <label class="ps-field">
+              <span>Sync Branch / Room Key</span>
+              <input id="fbRoomKey" type="text" style="width:100%;" placeholder="rehman_br2_karachi" />
+            </label>
+            <label class="ps-field">
+              <span>Is PC ka Naam (Device Label)</span>
+              <input id="fbDeviceName" type="text" style="width:100%;" placeholder="TSM-PC-1" />
+            </label>
+          </div>
+          <label class="ps-field">
+            <span>Database Secret / Auth Token (Optional — agar rules private hon)</span>
+            <input id="fbAuthSecret" type="password" style="width:100%;" placeholder="Optional Firebase auth token" />
+          </label>
+        </div>
+        <div id="fbStatusBox" style="padding:8px 10px; border-radius:8px; background:rgba(15,23,42,0.06); font-size:12px; font-weight:700;">Status: Connected (Auto-Sync Active)</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="btnFbSaveConnect" class="btn btn-primary btn-sm" type="button">💾 Save &amp; Connect</button>
+          <button id="btnFbPushNow" class="btn btn-sm" type="button" style="background:#0f766e;color:#fff;font-weight:800;">⬆️ Push Now</button>
+          <button id="btnFbPullNow" class="btn btn-sm" type="button" style="background:#1d4ed8;color:#fff;font-weight:800;">⬇️ Pull Now</button>
+          <button id="btnFbDisconnect" class="btn btn-sm" type="button" style="background:#b91c1c;color:#fff;font-weight:800;">Disconnect</button>
+        </div>
+        <div style="font-size:11.5px; color:var(--muted); line-height:1.45; border-top:1px solid var(--border); padding-top:8px;">
+          <strong>2-Minute Firebase Setup:</strong><br/>
+          1. <b>console.firebase.google.com</b> par jaakar free project banayein.<br/>
+          2. Left menu me <b>Build &rarr; Realtime Database &rarr; Create Database</b> (Test mode) karein.<br/>
+          3. Database URL copy karke upar paste karein aur <b>Save &amp; Connect</b> dabayein.<br/>
+          4. Baaki sab PCs mein bhi yahi URL aur Room Key daal dein — sab automatic sync rahenge!
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Portals & Login Password Modal -->
+  <div id="portalsLockModal" class="modal hidden">
+    <div class="modal-backdrop" id="portalsLockBackdrop"></div>
+    <div class="modal-card" style="max-width: 400px;">
+      <div class="modal-header">
+        <div>
+          <h3>🔒 Portals &amp; Login Protected</h3>
+          <p class="modal-sub">Enter administrator password to access Portals &amp; Login.</p>
+        </div>
+        <button id="btnCancelPortalsLock" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+        <label class="ps-field">
+          <span>Password</span>
+          <input id="portalsPinInput" type="password" style="width:100%;" placeholder="Enter password..." autocomplete="off" />
+        </label>
+        <div id="portalsPinError" style="color:#dc2626;font-size:12px;font-weight:700;display:none;">Incorrect password. Please try again.</div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button id="btnUnlockPortals" class="btn btn-primary btn-sm" type="button">🔓 Unlock Portals</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

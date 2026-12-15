@@ -1,0 +1,6818 @@
+let state = {
+  bookingData: null,
+  tsoMapping: {},
+  settings: { workingDays: 27, dayPassed: 7 },
+  portals: null,
+  selectedTSO: 'ALL TSO',
+  selectedDSR: 'ALL DSR',
+  searchBrand: '',
+  sortCol: 'brand',
+  sortDir: 'asc',
+  currentRows: [],
+  currentTotals: null,
+  dsrView: 'summary',
+  skuView: 'raw',
+  zeroFilter: 'all',
+  zeroView: 'overall',
+  zeroSort: 'default',
+  dashChartMode: 'mtd',
+  dashChartBars: [],
+  dsrDateInitialized: false,
+  kpiPeriod: 'cm',
+  lastZeroFilteredShops: []
+};
+
+const BRAND_DIVISION_FALLBACK = {
+  HEARTS: 'BAKERY',
+  'MAYFAIR DELIGHT': 'BAKERY',
+  A1: 'BISCUITS',
+  BESTO: 'BISCUITS',
+  CAFE: 'BISCUITS',
+  CHOCDAY: 'BISCUITS',
+  CREMO: 'BISCUITS',
+  'MAYFAIR BLISS': 'BISCUITS',
+  SPECIAL: 'BISCUITS',
+  WOW: 'BISCUITS',
+  'ALPHA BUBBLE': 'CONFECTIONERY',
+  'BUTTER SCOTCH': 'CONFECTIONERY',
+  'CHASKA CANDY RS. 5': 'CONFECTIONERY',
+  CREAMERS: 'CONFECTIONERY',
+  FREBBLES: 'CONFECTIONERY',
+  'FROOTO CANDY - RE. 1': 'CONFECTIONERY',
+  'FROOTO CANDY - RS. 2': 'CONFECTIONERY',
+  'FROOTO CANDY RS. 5': 'CONFECTIONERY',
+  'FRUIT GALA': 'CONFECTIONERY',
+  'MAYFAIR BUBBLE': 'CONFECTIONERY',
+  'MAYFAIR ECLAIRS': 'CONFECTIONERY',
+  MILKO: 'CONFECTIONERY',
+  'RS:2 CANDY': 'CONFECTIONERY',
+  'SPARKL’Z': 'CONFECTIONERY',
+  "SPARKL'Z": 'CONFECTIONERY',
+  TIGER: 'CONFECTIONERY',
+  WOBBLY: 'CONFECTIONERY'
+};
+
+// VBA historical/merged DSR aliases -> Active DSR names
+const HISTORICAL_ALIAS_SET = new Set([
+  'OB08-FARHAN BAIG-MERGE-T/W-(A)',
+  'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)',
+  '0032-OB10-ZIA-UL-HAQ-BISC-(A)-OB',
+  '0033-OB10-VACANT-CONF-(A)-OB',
+  'OB10-VACANT-CONF-(A)',
+  'OB14-ARSHAD IQBAL-MERGE-(A)',
+  'OB25-SHAMS TABRREEZ-WS-(G)',
+  'OB08-MSR SAJJAD HUSSAIN-MERGE-T/W-(A)'
+]);
+
+function mapHistoricalDsrName(rawDsr, division = '') {
+  const dsr = String(rawDsr || '').trim();
+  if (!dsr) return '';
+  const u = dsr.toUpperCase();
+  const div = String(division || '').toUpperCase();
+
+  if (u === 'OB08-FARHAN BAIG-MERGE-T/W-(A)') return 'OB08-MUHAMMAD HUSSAIN-MERGE-T/W-(A)';
+  if (u === 'OB08-MSR SAJJAD HUSSAIN-MERGE-T/W-(A)' || u === 'OB08-MSR SAJJAD HUSSAIN-MERGE-(A)') return 'OB08-MSR SAJJAD HUSSAIN-MERGE-(A)';
+  if (u === 'OB14-ARSHAD IQBAL-MERGE-(A)' || u === 'OB14-SHAMS TABRAIZ-MERGE-(A)') return 'OB14-SHAMS TABRAIZ-Merge-(A)';
+  if (u === 'OB25-SHAMS TABRREEZ-WS-(G)' || u === 'OB25-FAISAL AHMED-WS-(G)') return 'OB25-FAISAL AHMED-WS-(G)';
+  if (u === 'OB10-ZIA-UL-HAQ-BISC-(A)') return 'OB10-ZIA-UL-HAQ-BISC-(A)';
+  if (u === 'OB10-RAFI ALI AHMED-CONF-(A)') return 'OB10-RAFI ALI AHMED-CONF-(A)';
+  if (u === 'OB10-VACANT-CONF-(A)') return 'OB10-RAFI ALI AHMED-CONF-(A)';
+
+  if (
+    u === 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)' ||
+    u === '0032-OB10-ZIA-UL-HAQ-BISC-(A)-OB' ||
+    u === '0033-OB10-VACANT-CONF-(A)-OB'
+  ) {
+    if (div.includes('BIS')) return 'OB10-ZIA-UL-HAQ-BISC-(A)';
+    if (div.includes('BAK') || div.includes('CONF')) return 'OB10-RAFI ALI AHMED-CONF-(A)';
+    return u.includes('0032') ? 'OB10-ZIA-UL-HAQ-BISC-(A)' : u.includes('0033') ? 'OB10-RAFI ALI AHMED-CONF-(A)' : '';
+  }
+  return dsr;
+}
+
+function matchExeDsrName(rawExeDsr, knownDsrs) {
+  const uExe = String(rawExeDsr || '').trim().toUpperCase();
+  if (!uExe) return '';
+
+  if (
+    uExe.includes('0032') ||
+    (uExe.includes('OB10') && !uExe.includes('VACANT') && !uExe.includes('CONF') && !uExe.includes('RAFI') && !uExe.includes('0033'))
+  ) {
+    return 'OB10-ZIA-UL-HAQ-BISC-(A)';
+  }
+  if (
+    uExe.includes('0033') ||
+    (uExe.includes('OB10') && (uExe.includes('VACANT') || uExe.includes('CONF') || uExe.includes('RAFI')))
+  ) {
+    return 'OB10-RAFI ALI AHMED-CONF-(A)';
+  }
+  if (uExe.includes('OB14-ARSHAD')) return 'OB14-SHAMS TABRAIZ-Merge-(A)';
+  if (uExe.includes('OB25-SHAMS')) return 'OB25-FAISAL AHMED-WS-(G)';
+  if (uExe.includes('OB08-FARHAN')) return 'OB08-MUHAMMAD HUSSAIN-MERGE-T/W-(A)';
+  if (uExe.includes('SAJJAD')) return 'OB08-MSR SAJJAD HUSSAIN-MERGE-(A)';
+
+  for (const k of knownDsrs) {
+    const uKey = String(k || '').trim().toUpperCase();
+    if (!uKey || uKey.startsWith('OB10')) continue;
+    const kSub = uKey.slice(0, 10);
+    if (kSub && (uExe.includes(kSub) || uKey.includes(uExe.slice(0, 10)))) {
+      return k;
+    }
+  }
+  return String(rawExeDsr || '').trim();
+}
+
+const $ = (id) => document.getElementById(id);
+
+function fmt(n, dec = 2) {
+  return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
+
+function fmtInt(n) {
+  return Math.round(Number(n || 0)).toLocaleString('en-US');
+}
+
+function fmtPct(ratio, dec = 1) {
+  return `${(Number(ratio || 0) * 100).toFixed(dec)}%`;
+}
+
+function pctClass(ratio) {
+  if (!Number.isFinite(ratio) || ratio <= 0) return 'pct-neutral';
+  if (ratio >= 1.0) return 'pct-green';
+  if (ratio >= 0.75) return 'pct-amber';
+  return 'pct-red';
+}
+
+function timeGoneClass(ratio, timeGone) {
+  if (!Number.isFinite(ratio) || ratio <= 0) return 'pct-neutral';
+  return ratio >= timeGone ? 'pct-green' : 'pct-red';
+}
+
+const escapeHtml = (s) => String(s ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
+const NOTIF_STORAGE_KEY = 'mayfair_notifications_v1';
+let appNotifications = [];
+let unreadNotifCount = 0;
+
+function loadNotifications() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(NOTIF_STORAGE_KEY) || '[]');
+    if (Array.isArray(parsed)) appNotifications = parsed.slice(0, 50);
+  } catch {
+    appNotifications = [];
+  }
+}
+
+function saveNotifications() {
+  try { localStorage.setItem(NOTIF_STORAGE_KEY, JSON.stringify(appNotifications.slice(0, 50))); } catch {}
+}
+
+function renderNotifications() {
+  const badge = $('notifBadge');
+  const list = $('notifList');
+  if (badge) {
+    if (unreadNotifCount > 0) {
+      badge.textContent = unreadNotifCount > 99 ? '99+' : String(unreadNotifCount);
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  }
+  if (!list) return;
+  if (!appNotifications.length) {
+    list.innerHTML = '<div class="notif-empty">Abhi koi notification nahi hai.</div>';
+    return;
+  }
+  list.innerHTML = appNotifications.map((n) => `
+    <div class="notif-item notif-${escapeHtml(n.type || 'info')}">
+      <div class="notif-item-top">
+        <span class="notif-item-title">${n.type === 'error' ? '❌' : (n.type === 'success' ? '✅' : 'ℹ️')} ${escapeHtml(n.title || 'Update')}</span>
+        <span class="notif-item-time">${escapeHtml(n.time || '')}</span>
+      </div>
+      <div class="notif-item-msg">${escapeHtml(n.message || '')}</div>
+    </div>
+  `).join('');
+}
+
+function pushNotification(type, title, message) {
+  const cleanMsg = String(message || '').trim();
+  if (!cleanMsg) return;
+  const now = Date.now();
+  const top = appNotifications[0];
+  if (top && top.message === cleanMsg && top.type === type && (now - (top.ts || 0)) < 2500) {
+    return;
+  }
+  appNotifications.unshift({
+    type: type || 'info',
+    title: title || (type === 'error' ? 'Error' : 'Notification'),
+    message: cleanMsg,
+    time: new Date().toLocaleTimeString(),
+    ts: now
+  });
+  appNotifications = appNotifications.slice(0, 50);
+  unreadNotifCount += 1;
+  saveNotifications();
+  renderNotifications();
+}
+
+function initNotificationBell() {
+  loadNotifications();
+  renderNotifications();
+  const btn = $('btnNotifBell');
+  const dropdown = $('notifDropdown');
+  const wrap = $('notifWrap');
+  const clearBtn = $('btnClearNotifs');
+  if (btn && dropdown) {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = dropdown.classList.contains('hidden');
+      dropdown.classList.toggle('hidden');
+      if (willOpen) {
+        unreadNotifCount = 0;
+        renderNotifications();
+      }
+    });
+  }
+  if (clearBtn) {
+    clearBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      appNotifications = [];
+      unreadNotifCount = 0;
+      saveNotifications();
+      renderNotifications();
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (dropdown && wrap && !wrap.contains(e.target)) {
+      dropdown.classList.add('hidden');
+    }
+  });
+}
+
+function showToast(msg) {
+  const toast = $('toast');
+  toast.textContent = msg;
+  toast.classList.remove('hidden');
+  setTimeout(() => toast.classList.add('hidden'), 3500);
+  if (/(error|fail|nahi mili|is not defined|invalid|exception)/i.test(String(msg || ''))) {
+    pushNotification('error', 'Error Alert', msg);
+  }
+}
+
+function applyTheme(theme) {
+  const t = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', t);
+  localStorage.setItem('brand_tracker_theme', t);
+  const btn = $('btnThemeToggle');
+  if (btn) btn.textContent = t === 'light' ? '🌙 Dark' : '☀️ Light';
+}
+
+function initTheme() {
+  const saved = localStorage.getItem('brand_tracker_theme') || 'dark';
+  applyTheme(saved);
+}
+
+function getAllKnownDSRs() {
+  const set = new Set();
+  if (state.bookingData) {
+    (state.bookingData.targetRows || []).forEach((r) => r.dsr && set.add(r.dsr));
+    (state.bookingData.bookingRows || []).forEach((r) => r.dsr && set.add(r.dsr));
+    (state.bookingData.prodRows || []).forEach((r) => r.dsr && set.add(r.dsr));
+    (state.bookingData.outletRows || []).forEach((r) => r.dsr && set.add(r.dsr));
+    (state.bookingData.salesDumpRows || []).forEach((r) => r.dsr && set.add(r.dsr));
+    (state.bookingData.lmSalesDumpRows || []).forEach((r) => r.dsr && set.add(r.dsr));
+    (state.bookingData.orderExeRows || []).forEach((r) => r.dsr && set.add(r.dsr));
+  }
+  Object.values(state.tsoMapping).forEach((arr) => arr.forEach((d) => set.add(d)));
+  return Array.from(set).sort();
+}
+
+function getDsrToTsoMap() {
+  const map = {};
+  for (const [tso, dsrs] of Object.entries(state.tsoMapping)) {
+    for (const dsr of dsrs) map[dsr] = tso;
+  }
+  return map;
+}
+
+function getAllowedDSRs(tso, dsr) {
+  if (dsr && dsr !== 'ALL DSR') return new Set([dsr]);
+  if (tso && tso !== 'ALL TSO') return new Set(state.tsoMapping[tso] || []);
+  return null;
+}
+
+function formatTseTsmLabel(key) {
+  const u = String(key || '').trim().toUpperCase();
+  if (!u || u === 'ALL TSO') return 'ALL (TSM + TSEs)';
+  if (u.includes('DANISH')) return 'TSM: DANISH RAEES';
+  return `TSE: ${key}`;
+}
+
+function populateDropdowns() {
+  const tsoSel = $('selectTSO');
+  const dsrTabTso = $('dsrTabTsoFilter');
+  const dashTso = $('dashTsoFilter');
+  const kpiTso = $('kpiTsoFilter');
+  const todayPlanTso = $('todayPlanTsoFilter');
+  const tsoNames = ['ALL TSO', ...Object.keys(state.tsoMapping)];
+
+  [tsoSel, dsrTabTso, dashTso, kpiTso, todayPlanTso].forEach((sel) => {
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = '';
+    tsoNames.forEach((t) => {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = formatTseTsmLabel(t);
+      sel.appendChild(opt);
+    });
+    if (tsoNames.includes(prev)) sel.value = prev;
+    else sel.value = 'ALL TSO';
+  });
+
+  if (tsoNames.includes(state.selectedTSO)) tsoSel.value = state.selectedTSO;
+  else { state.selectedTSO = 'ALL TSO'; tsoSel.value = 'ALL TSO'; }
+  refreshDsrDropdown();
+}
+
+function refreshDsrDropdown() {
+  const dsrSel = $('selectDSR');
+  const tso = state.selectedTSO;
+  const dsrs = tso === 'ALL TSO' ? getAllKnownDSRs() : [...(state.tsoMapping[tso] || [])];
+
+  dsrSel.innerHTML = '<option value="ALL DSR">ALL DSR</option>';
+  dsrs.forEach((d) => {
+    const opt = document.createElement('option');
+    opt.value = d;
+    opt.textContent = d;
+    dsrSel.appendChild(opt);
+  });
+
+  if (dsrs.includes(state.selectedDSR)) dsrSel.value = state.selectedDSR;
+  else { state.selectedDSR = 'ALL DSR'; dsrSel.value = 'ALL DSR'; }
+}
+
+// ==================== EXECUTIVE MAIN DASHBOARD ====================
+function drawDashDsrChart(items) {
+  const canvas = $('dashDsrChart');
+  if (!canvas) return;
+  const wrap = canvas.parentElement;
+  const width = Math.max(320, wrap.clientWidth || 640);
+  const height = Math.max(240, wrap.clientHeight || 280);
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  const textCol = isLight ? '#334155' : '#cbd5e1';
+  const mutedCol = isLight ? '#64748b' : '#94a3b8';
+  const gridCol = isLight ? 'rgba(148, 163, 184, 0.25)' : 'rgba(148, 163, 184, 0.16)';
+
+  ctx.clearRect(0, 0, width, height);
+  state.dashChartBars = [];
+
+  if (!items || items.length === 0) {
+    ctx.fillStyle = mutedCol;
+    ctx.font = '600 13px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('No DSR data available. Upload Sales Dump / Target reports.', width / 2, height / 2);
+    return;
+  }
+
+  const padL = 52;
+  const padR = 16;
+  const padT = 22;
+  const padB = 54;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+
+  const maxVal = Math.max(10, ...items.flatMap((d) => [d.cmVal, d.lmVal])) * 1.15;
+
+  // Gridlines
+  const steps = 4;
+  ctx.font = '600 10.5px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i <= steps; i++) {
+    const val = (maxVal / steps) * i;
+    const y = padT + plotH - (plotH * i) / steps;
+    ctx.strokeStyle = gridCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(padL + plotW, y);
+    ctx.stroke();
+
+    ctx.fillStyle = mutedCol;
+    ctx.fillText(Math.round(val).toLocaleString(), padL - 8, y);
+  }
+
+  const groupW = plotW / items.length;
+  const barW = Math.min(24, Math.max(8, groupW * 0.3));
+  const gap = Math.min(6, Math.max(2, groupW * 0.08));
+
+  items.forEach((d, idx) => {
+    const cx = padL + groupW * idx + groupW / 2;
+    const cmH = Math.max(0, (d.cmVal / maxVal) * plotH);
+    const lmH = Math.max(0, (d.lmVal / maxVal) * plotH);
+
+    const cmX = cx - barW - gap / 2;
+    const cmY = padT + plotH - cmH;
+    const lmX = cx + gap / 2;
+    const lmY = padT + plotH - lmH;
+
+    // CM Bar
+    const gCm = ctx.createLinearGradient(0, cmY, 0, padT + plotH);
+    gCm.addColorStop(0, '#60a5fa');
+    gCm.addColorStop(1, '#2563eb');
+    ctx.fillStyle = gCm;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(cmX, cmY, barW, cmH, [4, 4, 0, 0]) : ctx.rect(cmX, cmY, barW, cmH);
+    ctx.fill();
+
+    // LM Bar
+    const gLm = ctx.createLinearGradient(0, lmY, 0, padT + plotH);
+    gLm.addColorStop(0, '#fbbf24');
+    gLm.addColorStop(1, '#d97706');
+    ctx.fillStyle = gLm;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(lmX, lmY, barW, lmH, [4, 4, 0, 0]) : ctx.rect(lmX, lmY, barW, lmH);
+    ctx.fill();
+
+    // Value labels on top if wide enough
+    if (groupW >= 54) {
+      ctx.fillStyle = textCol;
+      ctx.font = '700 9.5px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      if (d.cmVal > 0) ctx.fillText(Math.round(d.cmVal), cmX + barW / 2, cmY - 2);
+      if (d.lmVal > 0) ctx.fillText(Math.round(d.lmVal), lmX + barW / 2, lmY - 2);
+    }
+
+    // X-axis label (short clean DSR name)
+    ctx.save();
+    ctx.translate(cx, padT + plotH + 10);
+    ctx.rotate(-0.38);
+    ctx.fillStyle = textCol;
+    ctx.font = '700 10px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    const shortName = d.shortName.length > 13 ? d.shortName.slice(0, 12) + '..' : d.shortName;
+    ctx.fillText(shortName, 4, 0);
+    ctx.restore();
+
+    state.dashChartBars.push({
+      x1: padL + groupW * idx,
+      x2: padL + groupW * (idx + 1),
+      data: d
+    });
+  });
+}
+
+function renderDashDonut(divTotals, timeGone = 0) {
+  const svg = $('dashDonutSvg');
+  const listEl = $('dashDivisionList');
+  if (!svg || !listEl) return;
+
+  const divs = [
+    { key: 'BAKERY', label: 'BAKERY (BAK)', color: '#3b82f6' },
+    { key: 'BISCUITS', label: 'BISCUITS (BIS)', color: '#10b981' },
+    { key: 'CONFECTIONERY', label: 'CONFECTIONERY (CONF)', color: '#f59e0b' }
+  ];
+
+  const totalAch = divs.reduce((s, d) => s + (divTotals[d.key]?.ach || 0), 0);
+  const totalTgt = divs.reduce((s, d) => s + (divTotals[d.key]?.tgt || 0), 0);
+  const overallPct = totalTgt > 0 ? totalAch / totalTgt : 0;
+
+  if ($('dashDonutCenterVal')) $('dashDonutCenterVal').textContent = fmtInt(totalAch);
+  if ($('dashDonutCenterSub')) $('dashDonutCenterSub').textContent = `Achiv: ${fmtPct(overallPct, 1)}`;
+
+  const cx = 110;
+  const cy = 110;
+  const r = 78;
+  const circ = 2 * Math.PI * r;
+
+  if (totalAch <= 0) {
+    svg.innerHTML = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="26"></circle>`;
+  } else {
+    let offset = 0;
+    const arcs = divs.map((d) => {
+      const val = divTotals[d.key]?.ach || 0;
+      const frac = val / totalAch;
+      const len = frac * circ;
+      const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${d.color}" stroke-width="26" stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" stroke-linecap="butt"></circle>`;
+      offset += len;
+      return seg;
+    }).join('');
+    svg.innerHTML = `
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="26"></circle>
+      <g class="donut-spin-ring">${arcs}</g>
+    `;
+  }
+
+  listEl.innerHTML = divs.map((d) => {
+    const info = divTotals[d.key] || { ach: 0, tgt: 0 };
+    const achPct = info.tgt > 0 ? info.ach / info.tgt : 0;
+    const sharePct = totalAch > 0 ? info.ach / totalAch : 0;
+    return `
+      <div class="dash-div-item">
+        <div class="dash-div-left">
+          <span class="dash-div-dot" style="background: ${d.color};"></span>
+          <span>${d.label}</span>
+        </div>
+        <div class="dash-div-right">
+          <span><strong>${fmtInt(info.ach)}</strong> <span class="muted">/ ${fmtInt(info.tgt)}</span></span>
+          <span class="pct-badge ${timeGone > 0 ? timeGoneClass(achPct, timeGone) : pctClass(achPct)}">${fmtPct(achPct, 0)}</span>
+          <span class="subtitle" style="min-width: 42px; text-align: right;">${fmtPct(sharePct, 0)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderDashboard() {
+  if (!state.bookingData || !$('tab-dashboard')) return;
+
+  const workingDays = Math.max(1, Number(state.settings.workingDays) || 27);
+  const dayPassed = Math.max(0, Number(state.settings.dayPassed) || 0);
+  const remainingDays = Math.max(1, workingDays - dayPassed);
+  const timeGone = workingDays > 0 ? dayPassed / workingDays : 0;
+
+  if ($('dashTimeMeta')) {
+    $('dashTimeMeta').textContent = `Time Gone: ${fmtPct(timeGone, 1)} (${dayPassed} / ${workingDays} Days)`;
+  }
+
+  const tsoFilter = $('dashTsoFilter')?.value || 'ALL TSO';
+  const allowed = tsoFilter === 'ALL TSO' ? null : new Set(state.tsoMapping[tsoFilter] || []);
+  const brandDivMap = buildBrandDivisionMap();
+
+  const targetRows = state.bookingData.targetRows || [];
+  const bookingRows = state.bookingData.bookingRows || [];
+  const prodRows = state.bookingData.prodRows || [];
+  const outletRows = state.bookingData.outletRows || [];
+  const salesDumpRows = state.bookingData.salesDumpRows || [];
+  const lmSalesDumpRows = state.bookingData.lmSalesDumpRows || [];
+
+  // Latest CM month from salesDumpRows
+  let cmYm = '';
+  for (const r of salesDumpRows) {
+    if (r.fullDate && r.fullDate.slice(0, 7) > cmYm) cmYm = r.fullDate.slice(0, 7);
+  }
+  const lmYm = cmYm ? shiftMonthDate(`${cmYm}-01`, -1).slice(0, 7) : '';
+  const cmDumpCount = cmYm ? salesDumpRows.filter((r) => (r.fullDate || '').startsWith(cmYm)).length : 0;
+  const lmExplicitCount = lmSalesDumpRows.length;
+
+  // DSR accumulator for CM vs LM & Divisions
+  const dsrStats = {};
+  const ensureDsr = (dsr) => {
+    if (!dsrStats[dsr]) {
+      dsrStats[dsr] = { dsr, shortName: cleanZeroDsrName(dsr) || dsr, target: 0, cmActual: 0, fallbackAch: 0, lmSales: 0 };
+    }
+    return dsrStats[dsr];
+  };
+
+  let totalTarget = 0;
+  let fallbackTotalAch = 0;
+  let todayBooking = 0;
+  const divTotals = {
+    BAKERY: { tgt: 0, ach: 0, fallback: 0 },
+    BISCUITS: { tgt: 0, ach: 0, fallback: 0 },
+    CONFECTIONERY: { tgt: 0, ach: 0, fallback: 0 }
+  };
+
+  // Top 10 Brands Map (matches Brand Tracker logic)
+  const brandMap = {};
+  const ensureBrand = (b) => {
+    if (!brandMap[b]) brandMap[b] = { brand: b, totalTgt: 0, mtdAch: 0, prodShops: 0 };
+    return brandMap[b];
+  };
+
+  for (const r of targetRows) {
+    if (!r.dsr) continue;
+    const div = brandDivMap[(r.brand || '').toUpperCase()] || 'CONFECTIONERY';
+    const mapped = mapHistoricalDsrName(r.dsr, div) || r.dsr;
+    if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
+    totalTarget += r.mtdTarget || 0;
+    fallbackTotalAch += r.mtdSales || 0;
+    if (divTotals[div]) {
+      divTotals[div].tgt += r.mtdTarget || 0;
+      divTotals[div].fallback += r.mtdSales || 0;
+    }
+    if (!HISTORICAL_ALIAS_SET.has(mapped.toUpperCase())) {
+      const d = ensureDsr(mapped);
+      d.target += r.mtdTarget || 0;
+      d.fallbackAch += r.mtdSales || 0;
+    }
+    if (r.brand) {
+      const b = ensureBrand(r.brand);
+      b.totalTgt += r.mtdTarget || 0;
+      b.mtdAch += r.mtdSales || 0;
+    }
+  }
+
+  for (const r of bookingRows) {
+    if (!r.dsr) continue;
+    const div = brandDivMap[(r.brand || '').toUpperCase()] || 'CONFECTIONERY';
+    const mapped = mapHistoricalDsrName(r.dsr, div) || r.dsr;
+    if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
+    todayBooking += r.ctn || 0;
+  }
+
+  const dsrOutletsProd = {};
+  for (const r of prodRows) {
+    if (!r.dsr) continue;
+    const mapped = mapHistoricalDsrName(r.dsr, '') || r.dsr;
+    if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
+    if (r.totalOutlets > 0) dsrOutletsProd[mapped] = Math.max(dsrOutletsProd[mapped] || 0, r.totalOutlets);
+    if (r.brand) ensureBrand(r.brand).prodShops += r.productiveShops || 0;
+  }
+  const totalOutletsProdSum = Object.values(dsrOutletsProd).reduce((a, b) => a + b, 0);
+
+  let cmActualTotal = 0;
+  let lmSalesTotal = 0;
+  const activeShopSet = new Set();
+
+  for (const r of salesDumpRows) {
+    if (!r.dsr || !r.fullDate) continue;
+    const mapped = mapHistoricalDsrName(r.dsr, r.division) || r.dsr;
+    if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
+    if (r.fullDate.startsWith(cmYm)) {
+      cmActualTotal += r.qtyCtn || 0;
+      const div = r.division || 'CONFECTIONERY';
+      if (divTotals[div]) divTotals[div].ach += r.qtyCtn || 0;
+      if (!HISTORICAL_ALIAS_SET.has(mapped.toUpperCase())) {
+        ensureDsr(mapped).cmActual += r.qtyCtn || 0;
+      }
+      if (r.pop && (r.qtyCtn || 0) > 0) {
+        activeShopSet.add(`${cleanZeroDsrName(mapped)}|${standardizePop(r.pop)}`);
+      }
+    } else if (lmExplicitCount === 0 && lmYm && r.fullDate.startsWith(lmYm)) {
+      lmSalesTotal += r.qtyCtn || 0;
+      if (!HISTORICAL_ALIAS_SET.has(mapped.toUpperCase())) {
+        ensureDsr(mapped).lmSales += r.qtyCtn || 0;
+      }
+    }
+  }
+
+  for (const r of lmSalesDumpRows) {
+    if (!r.dsr) continue;
+    const mapped = mapHistoricalDsrName(r.dsr, r.division) || r.dsr;
+    if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
+    lmSalesTotal += r.qtyCtn || 0;
+    if (!HISTORICAL_ALIAS_SET.has(mapped.toUpperCase())) {
+      ensureDsr(mapped).lmSales += r.qtyCtn || 0;
+    }
+  }
+
+  // Outlet List count
+  const outletSeen = new Set();
+  for (const r of outletRows) {
+    const cleanCode = standardizePop(r.popCode || r.popLongCode || '');
+    if (!cleanCode) continue;
+    const mapped = mapHistoricalDsrName(r.dsr, '') || r.dsr;
+    if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
+    outletSeen.add(`${cleanZeroDsrName(mapped)}|${cleanCode}`);
+  }
+
+  const useFallback = cmDumpCount === 0;
+  const totalAch = useFallback ? fallbackTotalAch : cmActualTotal;
+  const achPct = totalTarget > 0 ? totalAch / totalTarget : 0;
+  const bal = totalTarget - totalAch - todayBooking;
+  const todayTarget = bal / remainingDays;
+  const cmMtd = dayPassed > 0 ? (totalAch / dayPassed) * workingDays : 0;
+  const growthCtn = cmMtd - lmSalesTotal;
+  const growthPct = lmSalesTotal > 0 ? growthCtn / lmSalesTotal : 0;
+  const totalShopsCount = outletSeen.size > 0 ? outletSeen.size : totalOutletsProdSum;
+  const purchasedShopsCount = activeShopSet.size;
+  const coverageRatio = totalShopsCount > 0 ? purchasedShopsCount / totalShopsCount : 0;
+
+  // Update KPI Cards
+  if ($('dashKpiTarget')) $('dashKpiTarget').textContent = fmtInt(totalTarget);
+  if ($('dashKpiTargetSub')) $('dashKpiTargetSub').textContent = `${tsoFilter} | ${workingDays} Working Days`;
+  if ($('dashKpiAch')) $('dashKpiAch').innerHTML = `${fmtInt(totalAch)} <span class="muted">/ ${fmtInt(totalTarget)}</span>`;
+  if ($('dashKpiAchSub')) $('dashKpiAchSub').innerHTML = `Achiv: <span class="pct-badge ${timeGoneClass(achPct, timeGone)}">${fmtPct(achPct, 1)}</span>`;
+  if ($('dashKpiBooking')) $('dashKpiBooking').textContent = fmt(todayBooking, 1);
+  if ($('dashKpiBookingSub')) $('dashKpiBookingSub').textContent = `Today Target: ${fmt(todayTarget, 1)} CTN`;
+  if ($('dashKpiGrowth')) {
+    $('dashKpiGrowth').textContent = `${growthCtn >= 0 ? '+' : ''}${fmtPct(growthPct, 1)}`;
+    $('dashKpiGrowth').style.color = growthCtn >= 0 ? 'var(--green-text)' : 'var(--red-text)';
+  }
+  if ($('dashKpiGrowthSub')) $('dashKpiGrowthSub').textContent = `CM MTD: ${fmtInt(cmMtd)} | LM: ${fmtInt(lmSalesTotal)}`;
+  if ($('dashKpiCoverage')) $('dashKpiCoverage').textContent = fmtPct(coverageRatio, 1);
+  if ($('dashKpiCoverageSub')) $('dashKpiCoverageSub').textContent = `${fmtInt(purchasedShopsCount)} / ${fmtInt(totalShopsCount)} Shops`;
+
+  // Finalize Divisions for Donut
+  if (useFallback) {
+    for (const k of ['BAKERY', 'BISCUITS', 'CONFECTIONERY']) {
+      divTotals[k].ach = divTotals[k].fallback;
+    }
+  }
+  renderDashDonut(divTotals, timeGone);
+
+  // Build DSR Chart Data (ordered by TSO Mapping)
+  const orderedDsrs = [];
+  const tsoNames = tsoFilter === 'ALL TSO' ? Object.keys(state.tsoMapping) : [tsoFilter];
+  for (const t of tsoNames) {
+    for (const d of state.tsoMapping[t] || []) {
+      if (!HISTORICAL_ALIAS_SET.has(d.toUpperCase()) && dsrStats[d]) orderedDsrs.push(dsrStats[d]);
+    }
+  }
+  const chartItems = orderedDsrs.map((d) => {
+    const actual = useFallback ? d.fallbackAch : d.cmActual;
+    const cmMtdVal = dayPassed > 0 ? (actual / dayPassed) * workingDays : 0;
+    return {
+      dsr: d.dsr,
+      shortName: d.shortName,
+      cmVal: state.dashChartMode === 'actual' ? actual : cmMtdVal,
+      lmVal: d.lmSales
+    };
+  });
+  drawDashDsrChart(chartItems);
+
+  // Top 10 Brands Table
+  const topBrands = Object.values(brandMap)
+    .filter((b) => b.totalTgt > 0 || b.mtdAch > 0)
+    .map((b) => ({
+      ...b,
+      achPct: b.totalTgt > 0 ? b.mtdAch / b.totalTgt : 0,
+      uniqueCoverage: totalOutletsProdSum > 0 ? b.prodShops / totalOutletsProdSum : 0
+    }))
+    .sort((a, b) => b.mtdAch - a.mtdAch || b.totalTgt - a.totalTgt)
+    .slice(0, 10);
+
+  if ($('dashTopBrandsMeta')) $('dashTopBrandsMeta').textContent = `${tsoFilter} — Top ${topBrands.length} Brands`;
+
+  const tbody = $('dashTopBrandsBody');
+  const tfoot = $('dashTopBrandsFoot');
+  if (topBrands.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="left">No brand data loaded.</td></tr>';
+    tfoot.innerHTML = '';
+    return;
+  }
+
+  tbody.innerHTML = topBrands.map((b, idx) => {
+    const barW = Math.min(100, Math.round(b.achPct * 100));
+    const barColor = b.achPct >= 1 ? '#10b981' : b.achPct >= 0.75 ? '#f59e0b' : '#ef4444';
+    return `
+      <tr>
+        <td style="text-align: center; font-weight: 800; color: var(--text-muted);">${idx + 1}</td>
+        <td class="left brand-cell">${b.brand}</td>
+        <td>${fmt(b.totalTgt)}</td>
+        <td><strong>${fmt(b.mtdAch)}</strong></td>
+        <td>
+          <div class="dash-prog-cell">
+            <span class="dash-prog-track"><span class="dash-prog-fill" style="width: ${barW}%; background: ${barColor};"></span></span>
+            <span class="pct-badge ${pctClass(b.achPct)}">${fmtPct(b.achPct, 1)}</span>
+          </div>
+        </td>
+        <td>${fmtPct(b.uniqueCoverage, 1)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const topTgtSum = topBrands.reduce((s, b) => s + b.totalTgt, 0);
+  const topAchSum = topBrands.reduce((s, b) => s + b.mtdAch, 0);
+  const topAchPct = topTgtSum > 0 ? topAchSum / topTgtSum : 0;
+  const topCovAvg = topBrands.reduce((s, b) => s + b.uniqueCoverage, 0) / topBrands.length;
+
+  tfoot.innerHTML = `
+    <tr>
+      <td style="text-align: center;">-</td>
+      <td class="left">TOP 10 TOTAL</td>
+      <td>${fmt(topTgtSum)}</td>
+      <td>${fmt(topAchSum)}</td>
+      <td>${fmtPct(topAchPct, 1)}</td>
+      <td>Avg: ${fmtPct(topCovAvg, 1)}</td>
+    </tr>
+  `;
+}
+
+function computeBrandTracker() {
+  if (!state.bookingData) return { rows: [], totals: null, totalOutletsSum: 0 };
+
+  const workingDays = Math.max(1, Number(state.settings.workingDays) || 27);
+  const dayPassed = Math.max(0, Number(state.settings.dayPassed) || 0);
+  const remainingDays = Math.max(1, workingDays - dayPassed);
+  const allowed = getAllowedDSRs(state.selectedTSO, state.selectedDSR);
+
+  const brandMap = {};
+  const ensureBrand = (b) => {
+    if (!brandMap[b]) brandMap[b] = { brand: b, totalTgt: 0, mtdAch: 0, todayBooking: 0, prodShops: 0 };
+    return brandMap[b];
+  };
+
+  for (const r of state.bookingData.targetRows || []) {
+    if (!r.dsr || !r.brand) continue;
+    if (allowed && !allowed.has(r.dsr)) continue;
+    const item = ensureBrand(r.brand);
+    item.totalTgt += r.mtdTarget;
+    item.mtdAch += r.mtdSales;
+  }
+
+  for (const r of state.bookingData.bookingRows || []) {
+    if (!r.dsr || !r.brand) continue;
+    if (allowed && !allowed.has(r.dsr)) continue;
+    const item = ensureBrand(r.brand);
+    item.todayBooking += r.ctn;
+  }
+
+  const dsrOutlets = {};
+  for (const r of state.bookingData.prodRows || []) {
+    if (!r.dsr) continue;
+    if (allowed && !allowed.has(r.dsr)) continue;
+    if (r.totalOutlets > 0) dsrOutlets[r.dsr] = Math.max(dsrOutlets[r.dsr] || 0, r.totalOutlets);
+    if (!r.brand) continue;
+    const item = ensureBrand(r.brand);
+    item.prodShops += r.productiveShops;
+  }
+
+  const totalOutletsSum = Object.values(dsrOutlets).reduce((a, b) => a + b, 0);
+
+  let rows = Object.values(brandMap)
+    .filter((b) => Math.abs(b.totalTgt) > 0.0001 || Math.abs(b.mtdAch) > 0.0001 || Math.abs(b.todayBooking) > 0.0001 || b.prodShops > 0)
+    .map((b) => {
+    const mtdPct = b.totalTgt > 0 ? b.mtdAch / b.totalTgt : 0;
+    const bal = b.totalTgt - b.mtdAch;
+    const todayTgt = bal / remainingDays;
+    const todayPct = todayTgt > 0 ? b.todayBooking / todayTgt : 0;
+    const perReq = bal / remainingDays;
+    const uniqueCoverage = totalOutletsSum > 0 ? b.prodShops / totalOutletsSum : 0;
+    return { ...b, mtdPct, todayTgt, todayPct, bal, perReq, uniqueCoverage };
+  });
+
+  const q = state.searchBrand.trim().toLowerCase();
+  if (q) rows = rows.filter((r) => r.brand.toLowerCase().includes(q));
+
+  rows.sort((a, b) => {
+    const col = state.sortCol;
+    const dir = state.sortDir === 'asc' ? 1 : -1;
+    if (col === 'brand') return a.brand.localeCompare(b.brand) * dir;
+    return ((a[col] || 0) - (b[col] || 0)) * dir;
+  });
+
+  const totals = rows.reduce(
+    (acc, r) => {
+      acc.totalTgt += r.totalTgt; acc.mtdAch += r.mtdAch;
+      acc.todayTgt += r.todayTgt; acc.todayBooking += r.todayBooking;
+      acc.bal += r.bal; acc.perReq += r.perReq; acc.prodShops += r.prodShops;
+      return acc;
+    },
+    { totalTgt: 0, mtdAch: 0, todayTgt: 0, todayBooking: 0, bal: 0, perReq: 0, prodShops: 0 }
+  );
+
+  totals.mtdPct = totals.totalTgt > 0 ? totals.mtdAch / totals.totalTgt : 0;
+  totals.todayPct = totals.todayTgt > 0 ? totals.todayBooking / totals.todayTgt : 0;
+  totals.uniqueCoverage = totalOutletsSum > 0 ? totals.prodShops / totalOutletsSum : 0;
+
+  return { rows, totals, totalOutletsSum };
+}
+
+function renderBrandTracker() {
+  const workingDays = Math.max(1, Number(state.settings.workingDays) || 27);
+  const dayPassed = Math.max(0, Number(state.settings.dayPassed) || 0);
+  const remainingDays = Math.max(0, workingDays - dayPassed);
+  const timeGone = workingDays > 0 ? dayPassed / workingDays : 0;
+
+  $('valRemainingDays').textContent = remainingDays;
+  $('valTimeGone').textContent = fmtPct(timeGone);
+  $('boardHeading').textContent = `SALES MONITORING BOARD KARACHI — ${state.selectedTSO}`;
+  $('boardSubheading').textContent = `DSR: ${state.selectedDSR} | Time Gone: ${fmtPct(timeGone)} (${dayPassed} / ${workingDays} Days)`;
+
+  const { rows, totals, totalOutletsSum } = computeBrandTracker();
+  state.currentRows = rows;
+  state.currentTotals = totals;
+
+  if (!totals) {
+    $('brandTableBody').innerHTML = '<tr><td colspan="10" class="left">No data loaded.</td></tr>';
+    return;
+  }
+
+  $('kpiTotalTgt').textContent = fmt(totals.totalTgt);
+  $('kpiMtdAch').innerHTML = `${fmt(totals.mtdAch)} <span class="muted">/ ${fmt(totals.totalTgt)}</span>`;
+  $('kpiMtdPct').textContent = `MTD Ach: ${fmtPct(totals.mtdPct)}`;
+  $('kpiTodayBok').innerHTML = `${fmt(totals.todayBooking)} <span class="muted">/ ${fmt(totals.todayTgt)}</span>`;
+  $('kpiTodayPct').textContent = `Today Ach: ${fmtPct(totals.todayPct)}`;
+  $('kpiBal').textContent = fmt(totals.bal);
+  $('kpiPerReq').textContent = `Per Day Req: ${fmt(totals.perReq)} / day`;
+  $('kpiCoverage').textContent = fmtPct(totals.uniqueCoverage);
+  $('kpiOutlets').textContent = `${totalOutletsSum.toLocaleString()} Total Outlets`;
+
+  const tbody = $('brandTableBody');
+  tbody.innerHTML = rows.map((r) => `
+    <tr data-brand="${r.brand.replace(/"/g, '&quot;')}">
+      <td class="left brand-cell">${r.brand}</td>
+      <td>${fmt(r.totalTgt)}</td>
+      <td>${fmt(r.mtdAch)}</td>
+      <td><span class="pct-badge ${pctClass(r.mtdPct)}">${fmtPct(r.mtdPct)}</span></td>
+      <td>${fmt(r.todayTgt)}</td>
+      <td>${fmt(r.todayBooking)}</td>
+      <td><span class="pct-badge ${pctClass(r.todayPct)}">${fmtPct(r.todayPct)}</span></td>
+      <td>${fmt(r.bal)}</td>
+      <td>${fmt(r.perReq)}</td>
+      <td>${fmtPct(r.uniqueCoverage)}</td>
+    </tr>
+  `).join('');
+
+  $('brandTableFoot').innerHTML = `
+    <tr>
+      <td class="left">Grand Total (${rows.length} Brands)</td>
+      <td>${fmt(totals.totalTgt)}</td><td>${fmt(totals.mtdAch)}</td>
+      <td>${fmtPct(totals.mtdPct)}</td><td>${fmt(totals.todayTgt)}</td><td>${fmt(totals.todayBooking)}</td>
+      <td>${fmtPct(totals.todayPct)}</td><td>${fmt(totals.bal)}</td><td>${fmt(totals.perReq)}</td>
+      <td>${fmtPct(totals.uniqueCoverage)}</td>
+    </tr>
+  `;
+
+  tbody.querySelectorAll('tr').forEach((tr) => tr.addEventListener('dblclick', () => openBrandModal(tr.dataset.brand)));
+}
+
+function openBrandModal(brand) {
+  if (!state.bookingData) return;
+  const allowed = getAllowedDSRs(state.selectedTSO, state.selectedDSR);
+  const skuMap = {};
+  const ensureSku = (sku) => {
+    const key = sku || 'Unknown SKU';
+    if (!skuMap[key]) skuMap[key] = { sku: key, totalTgt: 0, mtdAch: 0, todayBooking: 0, bills: 0 };
+    return skuMap[key];
+  };
+  for (const r of state.bookingData.targetRows || []) {
+    if (r.brand !== brand || (allowed && !allowed.has(r.dsr))) continue;
+    const item = ensureSku(r.sku); item.totalTgt += r.mtdTarget; item.mtdAch += r.mtdSales;
+  }
+  for (const r of state.bookingData.bookingRows || []) {
+    if (r.brand !== brand || (allowed && !allowed.has(r.dsr))) continue;
+    const item = ensureSku(r.sku); item.todayBooking += r.ctn; item.bills += r.bill;
+  }
+  const list = Object.values(skuMap).sort((a, b) => b.totalTgt - a.totalTgt);
+  $('modalTitle').textContent = `${brand} — SKU Breakdown`;
+  $('modalSubtitle').textContent = `TSO: ${state.selectedTSO} | DSR: ${state.selectedDSR} | ${list.length} SKUs`;
+  $('modalSkuBody').innerHTML = list.map((s) => `
+    <tr><td class="left">${s.sku}</td><td>${fmt(s.totalTgt)}</td><td>${fmt(s.mtdAch)}</td><td>${fmt(s.todayBooking)}</td><td>${s.bills}</td></tr>
+  `).join('');
+  $('brandModal').classList.remove('hidden');
+}
+
+function shiftMonthDate(dateStr, deltaMonths) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1 + deltaMonths, d);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+function syncDsrDateInputsFromData() {
+  const fromInp = $('dsrFromDate');
+  const toInp = $('dsrToDate');
+  if (!fromInp || !toInp) return;
+
+  const salesDump = state.bookingData?.salesDumpRows || [];
+  if (!state.dsrDateInitialized || !fromInp.value || !toInp.value) {
+    if (salesDump.length > 0) {
+      let maxD = salesDump[0].fullDate;
+      for (const r of salesDump) {
+        if (r.fullDate > maxD) maxD = r.fullDate;
+      }
+      const latestYm = maxD.slice(0, 7);
+      let monthMin = maxD;
+      for (const r of salesDump) {
+        if (r.fullDate.startsWith(latestYm) && r.fullDate < monthMin) monthMin = r.fullDate;
+      }
+      fromInp.value = monthMin;
+      toInp.value = maxD;
+    } else {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      fromInp.value = `${y}-${m}-01`;
+      toInp.value = `${y}-${m}-${d}`;
+    }
+    state.dsrDateInitialized = true;
+  }
+}
+
+const CUSTOM_BRAND_DIV_STORAGE_KEY = 'mayfair_custom_brand_divisions_v1';
+const dismissedNewBrands = new Set();
+
+function loadCustomBrandDivisions() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_BRAND_DIV_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCustomBrandDivisions(map) {
+  try {
+    localStorage.setItem(CUSTOM_BRAND_DIV_STORAGE_KEY, JSON.stringify(map || {}));
+    scheduleFirebasePush('Brand Division Map');
+  } catch {
+    // ignore
+  }
+}
+
+function buildBrandDivisionMap() {
+  const map = { ...BRAND_DIVISION_FALLBACK };
+  const custom = loadCustomBrandDivisions();
+  for (const [k, v] of Object.entries(custom)) {
+    if (k && v) map[k.toUpperCase()] = String(v).toUpperCase();
+  }
+  // Sales Dump division always takes final priority once uploaded
+  for (const r of [...(state.bookingData?.lmSalesDumpRows || []), ...(state.bookingData?.salesDumpRows || [])]) {
+    if (r.brand && r.division) {
+      map[r.brand.toUpperCase()] = r.division.toUpperCase();
+    }
+  }
+  return map;
+}
+
+function detectUnmappedBrands() {
+  if (!state.bookingData) return [];
+  const known = buildBrandDivisionMap();
+  const missing = new Map();
+
+  // Only prompt for brands that actually have Today Booking (or active Target/Ach > 0)
+  for (const r of state.bookingData.bookingRows || []) {
+    if ((r.ctn || 0) <= 0 && (r.bill || 0) <= 0) continue;
+    const b = String(r.brand || '').trim();
+    if (!b) continue;
+    const key = b.toUpperCase();
+    if (!known[key] && !dismissedNewBrands.has(key) && !missing.has(key)) {
+      missing.set(key, b);
+    }
+  }
+  for (const r of state.bookingData.targetRows || []) {
+    if ((r.mtdTarget || 0) <= 0 && (r.mtdSales || 0) <= 0) continue;
+    const b = String(r.brand || '').trim();
+    if (!b) continue;
+    const key = b.toUpperCase();
+    if (!known[key] && !dismissedNewBrands.has(key) && !missing.has(key)) {
+      missing.set(key, b);
+    }
+  }
+  return Array.from(missing.values()).sort();
+}
+
+function promptNewBrandDivisions() {
+  const modal = $('newBrandDivModal');
+  const listEl = $('newBrandDivList');
+  if (!modal || !listEl) return;
+  const unmapped = detectUnmappedBrands();
+  if (unmapped.length === 0) {
+    modal.classList.add('hidden');
+    return;
+  }
+
+  listEl.innerHTML = unmapped.map((brand) => `
+    <div class="new-brand-row" data-brand="${brand.replace(/"/g, '&quot;')}" data-selected="CONFECTIONERY">
+      <div class="new-brand-name">${brand}</div>
+      <div class="div-choice-group">
+        <button type="button" class="div-choice-btn" data-div="BISCUITS">BISCUITS</button>
+        <button type="button" class="div-choice-btn active" data-div="CONFECTIONERY">CONFECTIONERY</button>
+        <button type="button" class="div-choice-btn" data-div="BAKERY">BAKERY</button>
+      </div>
+    </div>
+  `).join('');
+
+  listEl.querySelectorAll('.div-choice-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const row = btn.closest('.new-brand-row');
+      if (!row) return;
+      row.dataset.selected = btn.dataset.div;
+      row.querySelectorAll('.div-choice-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  modal.classList.remove('hidden');
+}
+
+function renderDsrLeaderboard() {
+  if (!state.bookingData) return;
+
+  syncDsrDateInputsFromData();
+
+  const totalDays = Math.max(1, Number(state.settings.workingDays) || 27);
+  const daysPassed = Math.max(0, Number(state.settings.dayPassed) || 0);
+  const daysLeft = Math.max(0, totalDays - daysPassed);
+  const timeGone = totalDays > 0 ? daysPassed / totalDays : 0;
+
+  if ($('dsrTotalDays')) $('dsrTotalDays').value = totalDays;
+  if ($('dsrDaysPassed')) $('dsrDaysPassed').value = daysPassed;
+  if ($('dsrDaysLeft')) $('dsrDaysLeft').textContent = daysLeft;
+  if ($('dsrTimeGonePct')) $('dsrTimeGonePct').textContent = fmtPct(timeGone, 1);
+
+  const fromDate = $('dsrFromDate')?.value || '0000-01-01';
+  const toDate = $('dsrToDate')?.value || '9999-12-31';
+  const cmYm = toDate.slice(0, 7);
+  const lmYm = shiftMonthDate(`${cmYm}-01`, -1).slice(0, 7);
+
+  const tsoFilter = $('dsrTabTsoFilter')?.value || 'ALL TSO';
+  const brandDivMap = buildBrandDivisionMap();
+
+  const outletRows = state.bookingData.outletRows || [];
+  const salesDumpRows = state.bookingData.salesDumpRows || [];
+  const lmSalesDumpRows = state.bookingData.lmSalesDumpRows || [];
+  const orderExeRows = state.bookingData.orderExeRows || [];
+  const targetRows = state.bookingData.targetRows || [];
+  const prodRows = state.bookingData.prodRows || [];
+
+  // Determine Today & Yesterday dates from Order Booking vs Execution (VBA Section 5)
+  const exeDateSet = new Set();
+  for (const r of orderExeRows) {
+    for (const dt of Object.keys(r.dates || {})) {
+      exeDateSet.add(dt);
+    }
+  }
+  const allExeDates = Array.from(exeDateSet).sort();
+  const todayExeDate = allExeDates.length >= 1 ? allExeDates[allExeDates.length - 1] : null;
+  const yesterdayExeDate = allExeDates.length >= 2 ? allExeDates[allExeDates.length - 2] : null;
+
+  const cmDumpCount = salesDumpRows.filter((r) => (r.fullDate || '').startsWith(cmYm)).length;
+  const lmExplicitCount = lmSalesDumpRows.length;
+  const lmFallbackCount = salesDumpRows.filter((r) => (r.fullDate || '').startsWith(lmYm)).length;
+  const lmDisplayCount = lmExplicitCount > 0 ? lmExplicitCount : lmFallbackCount;
+
+  if ($('dsrBookingDateInfo')) {
+    $('dsrBookingDateInfo').textContent = todayExeDate
+      ? `Today Booking Date: ${todayExeDate} | Yesterday Exe Date: ${yesterdayExeDate || 'N/A'}`
+      : 'Order Booking vs Execution: Not Loaded';
+  }
+  if ($('dsrSourceStatus')) {
+    $('dsrSourceStatus').textContent =
+      `Outlet List: ${outletRows.length.toLocaleString()} | CM Sales Dump(${cmYm}): ${cmDumpCount.toLocaleString()} | LM Sales Dump: ${lmDisplayCount.toLocaleString()} | Order Exe: ${orderExeRows.length.toLocaleString()} | Target: ${targetRows.length.toLocaleString()}`;
+  }
+
+  // Active DSR list (excluding historical aliases)
+  const activeKnownDsrs = [];
+  for (const list of Object.values(state.tsoMapping)) {
+    for (const d of list) {
+      if (!HISTORICAL_ALIAS_SET.has(d.toUpperCase())) activeKnownDsrs.push(d);
+    }
+  }
+
+  // Per-DSR accumulator
+  const dsrMap = {};
+  const ensure = (dsr) => {
+    if (!dsrMap[dsr]) {
+      dsrMap[dsr] = {
+        dsr,
+        outletSet: new Set(),
+        fallbackOutlets: 0,
+        uniqueShopSet: new Set(),
+        totalTarget: 0,
+        totalAchiv: 0,
+        fallbackAchiv: 0,
+        achivAmount: 0,
+        todayBooking: 0,
+        yesterdayExe: 0,
+        yesterdayRtg: 0,
+        lmSales: 0,
+        divTarget: { BAKERY: 0, BISCUITS: 0, CONFECTIONERY: 0 },
+        divAchiv: { BAKERY: 0, BISCUITS: 0, CONFECTIONERY: 0 },
+        divFallbackAchiv: { BAKERY: 0, BISCUITS: 0, CONFECTIONERY: 0 }
+      };
+    }
+    return dsrMap[dsr];
+  };
+
+  for (const r of outletRows) {
+    if (!r.dsr || !r.popCode) continue;
+    const mapped = mapHistoricalDsrName(r.dsr, '');
+    if (mapped) ensure(mapped).outletSet.add(r.popCode);
+  }
+  for (const r of prodRows) {
+    if (!r.dsr) continue;
+    const mapped = mapHistoricalDsrName(r.dsr, '');
+    if (!mapped) continue;
+    const item = ensure(mapped);
+    item.fallbackOutlets = Math.max(item.fallbackOutlets, r.totalOutlets || 0);
+  }
+
+  for (const r of targetRows) {
+    if (!r.dsr) continue;
+    const div = brandDivMap[(r.brand || '').toUpperCase()] || 'CONFECTIONERY';
+    const mapped = mapHistoricalDsrName(r.dsr, div);
+    if (!mapped) continue;
+    const item = ensure(mapped);
+    item.totalTarget += r.mtdTarget || 0;
+    item.fallbackAchiv += r.mtdSales || 0;
+    if (item.divTarget[div] !== undefined) {
+      item.divTarget[div] += r.mtdTarget || 0;
+      item.divFallbackAchiv[div] += r.mtdSales || 0;
+    }
+  }
+
+  for (const r of salesDumpRows) {
+    if (!r.dsr || !r.fullDate) continue;
+    const mapped = mapHistoricalDsrName(r.dsr, r.division);
+    if (!mapped) continue;
+    const item = ensure(mapped);
+    if (r.fullDate >= fromDate && r.fullDate <= toDate) {
+      // VBA Section 3: Unique Outlets Count (Quantity > 0)
+      if (r.pop && (r.qtyCtn || 0) > 0) item.uniqueShopSet.add(r.pop);
+      item.totalAchiv += r.qtyCtn || 0;
+      item.achivAmount += r.netSale || 0;
+      const div = r.division || 'CONFECTIONERY';
+      if (item.divAchiv[div] !== undefined) {
+        item.divAchiv[div] += r.qtyCtn || 0;
+      }
+    } else if (lmExplicitCount === 0 && (r.fullDate.startsWith(lmYm) || (lmFallbackCount === 0 && r.fullDate < `${cmYm}-01`))) {
+      // Fallback if LM_DUMPDATA was uploaded inside CM dump
+      item.lmSales += r.qtyCtn || 0;
+    }
+  }
+
+  // VBA Section 4: Dedicated LM_DUMPDATA (LM Sales Dump)
+  for (const r of lmSalesDumpRows) {
+    if (!r.dsr) continue;
+    const mapped = mapHistoricalDsrName(r.dsr, r.division);
+    if (!mapped) continue;
+    const item = ensure(mapped);
+    item.lmSales += r.qtyCtn || 0;
+  }
+
+  for (const r of orderExeRows) {
+    if (!r.dsr) continue;
+    const dl = r.dsr.toLowerCase();
+    if (dl.includes('grand total') || dl === 'total' || dl.endsWith(' total') || dl.includes('rehman enterprises')) continue;
+    const matched = matchExeDsrName(r.dsr, activeKnownDsrs);
+    if (!matched) continue;
+    const item = ensure(matched);
+    if (todayExeDate && r.dates[todayExeDate]) {
+      item.todayBooking += r.dates[todayExeDate].ordered || 0;
+    }
+    if (yesterdayExeDate && r.dates[yesterdayExeDate]) {
+      const ord = r.dates[yesterdayExeDate].ordered || 0;
+      const del = r.dates[yesterdayExeDate].delivered || 0;
+      // VBA Section 5: Yesterday Exe = ordQty, Yesterday RTG = ordQty - delQty
+      item.yesterdayExe += ord;
+      item.yesterdayRtg += ord - del;
+    }
+  }
+
+  const useFallbackAchiv = cmDumpCount === 0;
+
+  const finalizeRow = (d) => {
+    const totalShops = d.outletSet.size > 0 ? d.outletSet.size : d.fallbackOutlets;
+    const uniqueShops = d.uniqueShopSet.size;
+    const uniquePct = totalShops > 0 ? uniqueShops / totalShops : 0;
+
+    const totalAchiv = useFallbackAchiv ? d.fallbackAchiv : d.totalAchiv;
+    const achivPct = d.totalTarget > 0 ? totalAchiv / d.totalTarget : 0;
+    const mtdPct = timeGone > 0 ? achivPct / timeGone : 0;
+    const btg = d.totalTarget - totalAchiv;
+    const rpd = daysLeft > 0 ? btg / daysLeft : 0;
+
+    // VBA Section 9: CM MTD = (Total Achiv / Days Passed) * Total Days
+    const cmMtd = daysPassed > 0 ? (totalAchiv / daysPassed) * totalDays : 0;
+    // VBA Section 9: CM P/Day Avg = Total Achiv / Days Passed
+    const cmPerDay = daysPassed > 0 ? totalAchiv / daysPassed : 0;
+    // VBA Section 9: LM P/Day Avg = LM Sales / Total Days
+    const lmPerDay = totalDays > 0 ? d.lmSales / totalDays : 0;
+    const growthCtn = cmMtd - d.lmSales;
+    const growthPct = d.lmSales > 0 ? growthCtn / d.lmSales : 0;
+
+    const divMetrics = {};
+    for (const div of ['BAKERY', 'BISCUITS', 'CONFECTIONERY']) {
+      const tgt = d.divTarget[div] || 0;
+      const ach = useFallbackAchiv ? (d.divFallbackAchiv[div] || 0) : (d.divAchiv[div] || 0);
+      const dBtg = tgt - ach;
+      const dPct = tgt > 0 ? ach / tgt : 0;
+      const dRpd = daysLeft > 0 ? dBtg / daysLeft : 0;
+      divMetrics[div] = { tgt, ach, btg: dBtg, pct: dPct, rpd: dRpd };
+    }
+    divMetrics.TOTAL = {
+      tgt: d.totalTarget,
+      ach: totalAchiv,
+      btg,
+      pct: achivPct,
+      rpd
+    };
+
+    return {
+      dsr: d.dsr,
+      totalShops,
+      uniqueShops,
+      uniquePct,
+      totalTarget: d.totalTarget,
+      totalAchiv,
+      achivAmount: d.achivAmount,
+      achivPct,
+      mtdPct,
+      btg,
+      rpd,
+      todayBooking: d.todayBooking,
+      yesterdayExe: d.yesterdayExe,
+      yesterdayRtg: d.yesterdayRtg,
+      cmMtd,
+      cmPerDay,
+      lmSales: d.lmSales,
+      lmPerDay,
+      growthCtn,
+      growthPct,
+      divMetrics
+    };
+  };
+
+  // Group by TSO (skipping historical alias placeholders so only the 12 active DSRs show)
+  const tsoGroups = [];
+  const tsoNames = tsoFilter === 'ALL TSO' ? Object.keys(state.tsoMapping) : [tsoFilter];
+
+  for (const tso of tsoNames) {
+    const mappedList = (state.tsoMapping[tso] || []).filter(
+      (dsr) => !HISTORICAL_ALIAS_SET.has(dsr.toUpperCase()) && dsrMap[dsr]
+    );
+    if (mappedList.length > 0) {
+      tsoGroups.push({
+        tso,
+        rows: mappedList.map((d) => finalizeRow(dsrMap[d]))
+      });
+    }
+  }
+
+  const aggregateRows = (rows) => {
+    const sum = {
+      totalShops: 0,
+      uniqueShops: 0,
+      totalTarget: 0,
+      totalAchiv: 0,
+      achivAmount: 0,
+      btg: 0,
+      rpd: 0,
+      todayBooking: 0,
+      yesterdayExe: 0,
+      yesterdayRtg: 0,
+      cmMtd: 0,
+      lmSales: 0,
+      divMetrics: {
+        BAKERY: { tgt: 0, ach: 0, btg: 0, pct: 0, rpd: 0 },
+        BISCUITS: { tgt: 0, ach: 0, btg: 0, pct: 0, rpd: 0 },
+        CONFECTIONERY: { tgt: 0, ach: 0, btg: 0, pct: 0, rpd: 0 },
+        TOTAL: { tgt: 0, ach: 0, btg: 0, pct: 0, rpd: 0 }
+      }
+    };
+    for (const r of rows) {
+      sum.totalShops += r.totalShops;
+      sum.uniqueShops += r.uniqueShops;
+      sum.totalTarget += r.totalTarget;
+      sum.totalAchiv += r.totalAchiv;
+      sum.achivAmount += r.achivAmount;
+      sum.btg += r.btg;
+      sum.todayBooking += r.todayBooking;
+      sum.yesterdayExe += r.yesterdayExe;
+      sum.yesterdayRtg += r.yesterdayRtg;
+      sum.lmSales += r.lmSales;
+      for (const div of ['BAKERY', 'BISCUITS', 'CONFECTIONERY', 'TOTAL']) {
+        sum.divMetrics[div].tgt += r.divMetrics[div].tgt;
+        sum.divMetrics[div].ach += r.divMetrics[div].ach;
+        sum.divMetrics[div].btg += r.divMetrics[div].btg;
+      }
+    }
+    sum.uniquePct = sum.totalShops > 0 ? sum.uniqueShops / sum.totalShops : 0;
+    sum.achivPct = sum.totalTarget > 0 ? sum.totalAchiv / sum.totalTarget : 0;
+    sum.mtdPct = timeGone > 0 ? sum.achivPct / timeGone : 0;
+    sum.rpd = daysLeft > 0 ? sum.btg / daysLeft : 0;
+    sum.cmMtd = daysPassed > 0 ? (sum.totalAchiv / daysPassed) * totalDays : 0;
+    sum.cmPerDay = daysPassed > 0 ? sum.totalAchiv / daysPassed : 0;
+    sum.lmPerDay = totalDays > 0 ? sum.lmSales / totalDays : 0;
+    sum.growthCtn = sum.cmMtd - sum.lmSales;
+    sum.growthPct = sum.lmSales > 0 ? sum.growthCtn / sum.lmSales : 0;
+
+    for (const div of ['BAKERY', 'BISCUITS', 'CONFECTIONERY', 'TOTAL']) {
+      const dm = sum.divMetrics[div];
+      dm.pct = dm.tgt > 0 ? dm.ach / dm.tgt : 0;
+      dm.rpd = daysLeft > 0 ? dm.btg / daysLeft : 0;
+    }
+    return sum;
+  };
+
+  // Toggle view containers
+  const isSummary = state.dsrView !== 'division';
+  $('dsrSummaryWrap').style.display = isSummary ? 'block' : 'none';
+  $('dsrDivisionWrap').style.display = isSummary ? 'none' : 'block';
+  $('dsrHeroTitle').textContent = isSummary ? 'TARGET VS ACHIEVEMENT SUMMARY' : 'DIVISION WISE TARGET VS ACHIEVEMENT';
+
+  const achivCellCls = (pct) => {
+    if (pct >= timeGone && pct > 0) return 'cell-green';
+    if (pct > 0) return 'cell-red';
+    return '';
+  };
+
+  const renderSummaryCells = (r, isTotalRow = false) => {
+    const aCls = achivCellCls(r.achivPct);
+    const gCls = r.growthCtn >= 0 ? (r.lmSales > 0 || r.cmMtd > 0 ? 'cell-green' : '') : 'cell-red';
+    // VBA Section 12: Col Q (CM P/Day Avg) < 20 red text, >= 20 green text (individual DSR rows)
+    const cmRateCls = !isTotalRow && r.totalAchiv > 0 ? (r.cmPerDay >= 20 ? 'cell-green-text' : 'cell-red-text') : '';
+    const yCls = isTotalRow ? '' : 'cell-yellow';
+
+    return `
+      <td class="${yCls}">${fmtInt(r.totalShops)}</td>
+      <td>${fmtInt(r.uniqueShops)}</td>
+      <td>${fmtPct(r.uniquePct, 0)}</td>
+      <td class="${yCls}">${fmtInt(r.totalTarget)}</td>
+      <td>${fmtInt(r.totalAchiv)}</td>
+      <td>${fmtInt(r.achivAmount)}</td>
+      <td class="${aCls}">${fmtPct(r.achivPct, 0)}</td>
+      <td>${fmtPct(r.mtdPct, 0)}</td>
+      <td>${fmtInt(r.btg)}</td>
+      <td>${fmtInt(r.rpd)}</td>
+      <td>${fmtInt(r.todayBooking)}</td>
+      <td>${fmtInt(r.yesterdayExe)}</td>
+      <td>${fmt(r.yesterdayRtg, 2)}</td>
+      <td>${fmtInt(r.cmMtd)}</td>
+      <td class="${cmRateCls}">${fmtInt(r.cmPerDay)}</td>
+      <td>${fmtInt(r.lmSales)}</td>
+      <td>${fmtInt(r.lmPerDay)}</td>
+      <td class="${gCls}">${fmtInt(r.growthCtn)}</td>
+      <td class="${gCls}">${fmtPct(r.growthPct, 1)}</td>
+    `;
+  };
+
+  const renderDivisionCells = (r, isTotalRow = false) => {
+    const yCls = isTotalRow ? '' : 'cell-yellow';
+    return ['BAKERY', 'BISCUITS', 'CONFECTIONERY', 'TOTAL'].map((div) => {
+      const m = r.divMetrics[div];
+      const aCls = m.tgt > 0 ? achivCellCls(m.pct) : (m.ach === 0 ? 'cell-red' : '');
+      return `
+        <td class="${yCls}">${fmtInt(m.tgt)}</td>
+        <td>${m.ach === 0 && !isTotalRow ? '' : fmtInt(m.ach)}</td>
+        <td>${fmtInt(m.btg)}</td>
+        <td class="${aCls}">${fmtPct(m.pct, 0)}</td>
+        <td>${fmt(m.rpd, 2)}</td>
+      `;
+    }).join('');
+  };
+
+  const allFlatRows = tsoGroups.flatMap((g) => g.rows);
+  if (allFlatRows.length === 0) {
+    $('dsrSummaryBody').innerHTML = '<tr><td colspan="20" class="left">No DSR data found. Upload Outlet List / Sales Dump / Target reports.</td></tr>';
+    $('dsrSummaryFoot').innerHTML = '';
+    $('dsrDivisionBody').innerHTML = '<tr><td colspan="21" class="left">No DSR data found.</td></tr>';
+    $('dsrDivisionFoot').innerHTML = '';
+    return;
+  }
+
+  let summaryHtml = '';
+  let divisionHtml = '';
+
+  for (const grp of tsoGroups) {
+    for (const r of grp.rows) {
+      summaryHtml += `<tr><td class="left">${r.dsr}</td>${renderSummaryCells(r, false)}</tr>`;
+      divisionHtml += `<tr><td class="left">${r.dsr}</td>${renderDivisionCells(r, false)}</tr>`;
+    }
+    const sub = aggregateRows(grp.rows);
+    summaryHtml += `<tr class="tso-subtotal-row"><td class="left">TOTAL ${formatTseTsmLabel(grp.tso)} PERFORMANCE</td>${renderSummaryCells(sub, true)}</tr>`;
+    divisionHtml += `<tr class="tso-subtotal-row"><td class="left">TOTAL ${formatTseTsmLabel(grp.tso)} PERFORMANCE</td>${renderDivisionCells(sub, true)}</tr>`;
+  }
+
+  const grand = aggregateRows(allFlatRows);
+  $('dsrSummaryBody').innerHTML = summaryHtml;
+  $('dsrSummaryFoot').innerHTML = `<tr class="grand-total-row"><td class="left">GRAND TOTAL</td>${renderSummaryCells(grand, true)}</tr>`;
+
+  $('dsrDivisionBody').innerHTML = divisionHtml;
+  $('dsrDivisionFoot').innerHTML = `<tr class="grand-total-row"><td class="left">GRAND TOTAL</td>${renderDivisionCells(grand, true)}</tr>`;
+}
+
+
+// ==================== ZERO PURCHASE REPORT (VBA MATCHED) ====================
+function standardizePop(val) {
+  let s = String(val || '').trim();
+  if (!s) return '';
+  if (s.length > 10) s = s.slice(-8);
+  if (/^\d+$/.test(s)) return String(parseInt(s, 10));
+  return s.toUpperCase();
+}
+
+function resolveZeroMappedDsr(rawName) {
+  const uDsr = String(rawName || '').trim().toUpperCase();
+  if (!uDsr) return '';
+  if (uDsr.includes('FARHAN BAIG')) return 'OB08-MUHAMMAD HUSSAIN-MERGE-T/W-(A)';
+  if (uDsr.includes('SAJJAD')) return 'OB08-MSR SAJJAD HUSSAIN-MERGE-(A)';
+  if (uDsr.includes('0033') || uDsr.includes('VACANT') || uDsr.includes('RAFI ALI AHMED')) return 'OB10-RAFI ALI AHMED-CONF-(A)';
+  if (uDsr.includes('ZIA-UL-HAQ') && (uDsr.includes('MERGE') || uDsr.includes('T/W'))) return 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)';
+  if (uDsr.includes('0032') || uDsr.includes('ZIA-UL-HAQ')) return 'OB10-ZIA-UL-HAQ-BISC-(A)';
+  if (uDsr.includes('OB14-ARSHAD') || uDsr.includes('OB14-SHAMS')) return 'OB14-SHAMS TABRAIZ-Merge-(A)';
+  if (uDsr.includes('OB25-SHAMS') || uDsr.includes('OB25-FAISAL')) return 'OB25-FAISAL AHMED-WS-(G)';
+  return String(rawName || '').trim();
+}
+
+function cleanZeroDsrName(rawName) {
+  let cleaned = resolveZeroMappedDsr(rawName);
+  if (!cleaned) return '';
+  if (cleaned.toUpperCase() === 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)') return 'ZIA-UL-HAQ-T/W';
+
+  let dashPos = cleaned.indexOf('-');
+  if (dashPos > 0 && dashPos < cleaned.length - 1) {
+    const numPart = cleaned.slice(0, dashPos).trim();
+    if (/^\d{4}$/.test(numPart)) {
+      cleaned = cleaned.slice(dashPos + 1).trim();
+    }
+  }
+
+  dashPos = cleaned.indexOf('-');
+  if (dashPos > 0 && dashPos < cleaned.length - 1) {
+    const prefixPart = cleaned.slice(0, dashPos).trim();
+    if (prefixPart.length <= 6) {
+      cleaned = cleaned.slice(dashPos + 1).trim();
+    }
+  }
+
+  for (const tag of ['-Merge', '-BISC', '-CONF', '-BAK', '-WS']) {
+    const idx = cleaned.toLowerCase().indexOf(tag.toLowerCase());
+    if (idx > 0) cleaned = cleaned.slice(0, idx).trim();
+  }
+
+  const parenPos = cleaned.indexOf('(');
+  if (parenPos > 0) cleaned = cleaned.slice(0, parenPos).trim();
+  if (cleaned.endsWith('-')) cleaned = cleaned.slice(0, -1).trim();
+  return cleaned.trim();
+}
+
+function applyZeroSort(list, sortKey) {
+  if (!sortKey || sortKey === 'default') return list;
+  const cmp = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base', numeric: true });
+  return [...list].sort((a, b) => {
+    if (sortKey === 'pop_asc') return cmp(a.popName, b.popName) || cmp(a.rawCode, b.rawCode);
+    if (sortKey === 'pop_desc') return cmp(b.popName, a.popName) || cmp(a.rawCode, b.rawCode);
+    if (sortKey === 'section_asc') return cmp(a.section, b.section) || cmp(a.popName, b.popName);
+    if (sortKey === 'dsr_asc') return cmp(a.dsrName, b.dsrName) || cmp(a.popName, b.popName);
+    if (sortKey === 'code_asc') return cmp(a.rawCode, b.rawCode);
+    return 0;
+  });
+}
+
+function renderZeroPurchaseReport() {
+  if (!state.bookingData || !$('zeroShopBody')) return;
+
+  const isBrandView = state.zeroView === 'brand';
+  if ($('zpHeading')) {
+    $('zpHeading').textContent = isBrandView
+      ? 'Brand Performance & Zero Purchase Tracker'
+      : 'Shop Level Overall Zero Purchase Report';
+  }
+  if ($('zpSubheading')) {
+    $('zpSubheading').textContent = isBrandView
+      ? 'Outlet List (SHOPDATA) vs CM Sales Dump (SALESDUMP) — Brand-Wise Purchased / Zero Matrix'
+      : 'Outlet List (SHOPDATA) vs CM Sales Dump (SALESDUMP) — DSR Summary & Shop Details';
+  }
+  if ($('zeroSplitWrap')) $('zeroSplitWrap').style.display = isBrandView ? 'none' : '';
+  if ($('zeroBrandWrap')) $('zeroBrandWrap').style.display = isBrandView ? '' : 'none';
+  if ($('zeroBrandFilter')) $('zeroBrandFilter').style.display = isBrandView ? '' : 'none';
+
+  const outletRows = state.bookingData.outletRows || [];
+  const salesDumpRows = state.bookingData.salesDumpRows || [];
+
+  const activeShopSet = new Set();
+  const brandSetMap = {};
+  const allBrandsSet = new Set();
+
+  for (const r of salesDumpRows) {
+    if ((r.qtyCtn || 0) <= 0) continue;
+    const cleanCode = standardizePop(r.pop);
+    if (!cleanCode) continue;
+    const rawSaleUpper = String(r.dsr || '').trim().toUpperCase();
+    const mappedSaleDsr = rawSaleUpper === 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)'
+      ? 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)'
+      : (mapHistoricalDsrName(r.dsr, r.division) || r.dsr);
+    const saleDsrName = cleanZeroDsrName(mappedSaleDsr) || 'Unassigned';
+    const saleKey = `${saleDsrName}|${cleanCode}`;
+    activeShopSet.add(saleKey);
+    if (r.brand) {
+      const bName = String(r.brand).trim();
+      if (bName) {
+        allBrandsSet.add(bName);
+        if (!brandSetMap[saleKey]) brandSetMap[saleKey] = new Set();
+        brandSetMap[saleKey].add(bName);
+      }
+    }
+  }
+
+  const popSeen = new Set();
+  const allShops = [];
+  const dsrSummary = {};
+
+  for (const r of outletRows) {
+    const rawCode = String(r.popCode || r.popLongCode || '').trim();
+    const cleanCode = standardizePop(rawCode);
+    const dsrName = cleanZeroDsrName(r.dsr) || 'Unassigned';
+    const dsrPopKey = `${dsrName}|${cleanCode}`;
+    if (!cleanCode || popSeen.has(dsrPopKey)) continue;
+    popSeen.add(dsrPopKey);
+    const isPurchased = activeShopSet.has(dsrPopKey);
+    const activeBrands = brandSetMap[dsrPopKey] ? brandSetMap[dsrPopKey].size : 0;
+
+    if (!dsrSummary[dsrName]) {
+      dsrSummary[dsrName] = { dsrName, total: 0, purchased: 0, zero: 0 };
+    }
+    dsrSummary[dsrName].total += 1;
+    if (isPurchased) dsrSummary[dsrName].purchased += 1;
+    else dsrSummary[dsrName].zero += 1;
+
+    allShops.push({
+      dsrPopKey,
+      rawCode,
+      popName: r.popName || '',
+      dsrName,
+      section: String(r.section || '').trim(),
+      status: isPurchased ? 'Purchased' : 'Zero Purchase',
+      isPurchased,
+      activeBrands
+    });
+  }
+
+  // Populate DSR dropdown
+  const dsrSel = $('zeroDsrFilter');
+  const prevDsr = dsrSel.value || 'ALL';
+  const dsrNames = Object.keys(dsrSummary).sort();
+  dsrSel.innerHTML = '<option value="ALL">All DSRs</option>';
+  dsrNames.forEach((d) => {
+    const opt = document.createElement('option');
+    opt.value = d;
+    opt.textContent = d;
+    dsrSel.appendChild(opt);
+  });
+  dsrSel.value = dsrNames.includes(prevDsr) ? prevDsr : 'ALL';
+  const dsrFilter = dsrSel.value;
+
+  // Populate Brand dropdown (Default: No Selection)
+  const allBrands = Array.from(allBrandsSet).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  const brandSel = $('zeroBrandFilter');
+  let brandFilter = 'NONE';
+  if (brandSel) {
+    const prevBrand = brandSel.value || 'NONE';
+    brandSel.innerHTML = '<option value="NONE">-- No Selection --</option><option value="ALL">All Brands</option>';
+    allBrands.forEach((b) => {
+      const opt = document.createElement('option');
+      opt.value = b;
+      opt.textContent = b;
+      brandSel.appendChild(opt);
+    });
+    if (prevBrand === 'ALL' || allBrands.includes(prevBrand)) {
+      brandSel.value = prevBrand;
+    } else {
+      brandSel.value = 'NONE';
+    }
+    brandFilter = brandSel.value;
+  }
+
+  // Populate Section dropdown (scoped to selected DSR if any)
+  const secSel = $('zeroSectionFilter');
+  let sectionFilter = 'ALL';
+  if (secSel) {
+    const prevSec = secSel.value || 'ALL';
+    const secSet = new Set();
+    allShops.forEach((s) => {
+      if (dsrFilter === 'ALL' || s.dsrName === dsrFilter) {
+        if (s.section) secSet.add(s.section);
+      }
+    });
+    const secNames = Array.from(secSet).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
+    secSel.innerHTML = '<option value="ALL">All Sections</option>';
+    secNames.forEach((sec) => {
+      const opt = document.createElement('option');
+      opt.value = sec;
+      opt.textContent = sec;
+      secSel.appendChild(opt);
+    });
+    secSel.value = secNames.includes(prevSec) ? prevSec : 'ALL';
+    sectionFilter = secSel.value;
+  }
+
+  const q = ($('zeroSearchInput')?.value || '').trim().toLowerCase();
+
+  let baseFiltered = allShops;
+  if (dsrFilter !== 'ALL') baseFiltered = baseFiltered.filter((s) => s.dsrName === dsrFilter);
+  if (sectionFilter !== 'ALL') baseFiltered = baseFiltered.filter((s) => s.section === sectionFilter);
+  if (q) {
+    baseFiltered = baseFiltered.filter((s) =>
+      s.rawCode.toLowerCase().includes(q) ||
+      s.popName.toLowerCase().includes(q) ||
+      s.dsrName.toLowerCase().includes(q) ||
+      s.section.toLowerCase().includes(q)
+    );
+  }
+
+  if (isBrandView) {
+    const targetBrands = brandFilter === 'NONE'
+      ? []
+      : (brandFilter !== 'ALL' ? [brandFilter] : allBrands);
+    const brandRows = [];
+    let purCount = 0;
+    let zeroCount = 0;
+
+    for (const s of baseFiltered) {
+      const bSet = brandSetMap[s.dsrPopKey];
+      const rowHasPurchase = targetBrands.some((b) => bSet && bSet.has(b));
+      if (state.zeroFilter === 'zero' && rowHasPurchase) continue;
+      if (state.zeroFilter === 'purchased' && !rowHasPurchase) continue;
+      if (rowHasPurchase) purCount += 1;
+      else zeroCount += 1;
+      brandRows.push(s);
+    }
+
+    const sortedBrandRows = applyZeroSort(brandRows, state.zeroSort);
+    const totalBrandShops = sortedBrandRows.length;
+    const brandRatio = totalBrandShops > 0 ? purCount / totalBrandShops : 0;
+
+    if ($('zpTotalShops')) $('zpTotalShops').textContent = fmtInt(totalBrandShops);
+    if ($('zpPurchasedShops')) $('zpPurchasedShops').textContent = fmtInt(purCount);
+    if ($('zpZeroShops')) $('zpZeroShops').textContent = fmtInt(zeroCount);
+    if ($('zpBuyingRatio')) $('zpBuyingRatio').textContent = fmtPct(brandRatio, 1);
+    if ($('zpSourceMeta')) $('zpSourceMeta').textContent = `Outlet List: ${outletRows.length.toLocaleString()} | Brands: ${targetBrands.length}`;
+    if ($('zpBrandVisibleCount')) $('zpBrandVisibleCount').textContent = `${totalBrandShops.toLocaleString()} shops`;
+
+    const headEl = $('zeroBrandHead');
+    const bodyEl = $('zeroBrandBody');
+    const footEl = $('zeroBrandFoot');
+
+    if (allShops.length === 0) {
+      headEl.innerHTML = '<tr><th class="left">POP CODE</th><th class="left">POP NAME</th><th class="left">DSR NAME</th><th class="left">SECTION</th></tr>';
+      bodyEl.innerHTML = '<tr><td colspan="4" class="left">Outlet List (SHOPDATA) upload karein Brand Wise Zero Purchase dekhne ke liye.</td></tr>';
+      footEl.innerHTML = '';
+      return;
+    }
+    if (brandFilter === 'NONE') {
+      headEl.innerHTML = '<tr><th class="left">POP CODE</th><th class="left">POP NAME</th><th class="left">DSR NAME</th><th class="left">SECTION</th></tr>';
+      bodyEl.innerHTML = '<tr><td colspan="4" class="left" style="padding:18px;font-weight:700;color:var(--text-muted);">Koi Brand select nahi hai — upar Brand dropdown se apna Brand (ya All Brands) select karein.</td></tr>';
+      footEl.innerHTML = '';
+      if ($('zpTotalShops')) $('zpTotalShops').textContent = fmtInt(baseFiltered.length);
+      if ($('zpPurchasedShops')) $('zpPurchasedShops').textContent = '0';
+      if ($('zpZeroShops')) $('zpZeroShops').textContent = '0';
+      if ($('zpBuyingRatio')) $('zpBuyingRatio').textContent = '0.0%';
+      if ($('zpSourceMeta')) $('zpSourceMeta').textContent = `Outlet List: ${outletRows.length.toLocaleString()} | Brand: No Selection`;
+      if ($('zpBrandVisibleCount')) $('zpBrandVisibleCount').textContent = `${baseFiltered.length.toLocaleString()} shops (No Brand Selected)`;
+      return;
+    }
+
+    headEl.innerHTML = `
+      <tr>
+        <th class="left">POP CODE</th>
+        <th class="left">POP NAME</th>
+        <th class="left">DSR NAME</th>
+        <th class="left">SECTION</th>
+        ${targetBrands.map((b) => `<th>${b}</th>`).join('')}
+      </tr>
+    `;
+
+    const maxDisplay = targetBrands.length > 5 ? 500 : 1500;
+    const displayRows = sortedBrandRows.slice(0, maxDisplay);
+
+    if (displayRows.length === 0) {
+      bodyEl.innerHTML = `<tr><td colspan="${4 + targetBrands.length}" class="left">No matching shops found.</td></tr>`;
+      footEl.innerHTML = '';
+      return;
+    }
+
+    bodyEl.innerHTML = displayRows.map((s) => {
+      const bSet = brandSetMap[s.dsrPopKey];
+      const cells = targetBrands.map((b) => {
+        const bought = bSet && bSet.has(b);
+        return bought ? '<td class="zp-cell-pur">Purchased</td>' : '<td class="zp-cell-zero">Zero</td>';
+      }).join('');
+      return `
+        <tr>
+          <td class="left">${s.rawCode}</td>
+          <td class="left">${s.popName}</td>
+          <td class="left brand-cell">${s.dsrName}</td>
+          <td class="left">${s.section}</td>
+          ${cells}
+        </tr>
+      `;
+    }).join('');
+
+    const brandTotals = targetBrands.map((b) => {
+      let c = 0;
+      for (const s of sortedBrandRows) {
+        if (brandSetMap[s.dsrPopKey]?.has(b)) c += 1;
+      }
+      return `<td>${fmtInt(c)}</td>`;
+    }).join('');
+
+    footEl.innerHTML = `
+      <tr>
+        <td class="left">GRAND TOTAL</td>
+        <td class="left">Shops: ${totalBrandShops.toLocaleString()}${totalBrandShops > maxDisplay ? ` (showing ${maxDisplay})` : ''}</td>
+        <td></td>
+        <td>Pur: ${fmtInt(purCount)} | Zero: ${fmtInt(zeroCount)}</td>
+        ${brandTotals}
+      </tr>
+    `;
+    return;
+  }
+
+  // Overall Zero Purchase View
+  const totalShops = allShops.length;
+  const totalPurchased = allShops.filter((s) => s.isPurchased).length;
+  const totalZero = totalShops - totalPurchased;
+  const buyingRatio = totalShops > 0 ? totalPurchased / totalShops : 0;
+
+  if ($('zpTotalShops')) $('zpTotalShops').textContent = fmtInt(totalShops);
+  if ($('zpPurchasedShops')) $('zpPurchasedShops').textContent = fmtInt(totalPurchased);
+  if ($('zpZeroShops')) $('zpZeroShops').textContent = fmtInt(totalZero);
+  if ($('zpBuyingRatio')) $('zpBuyingRatio').textContent = fmtPct(buyingRatio, 1);
+  if ($('zpSourceMeta')) $('zpSourceMeta').textContent = `Outlet List: ${outletRows.length.toLocaleString()} | Sales Dump: ${salesDumpRows.length.toLocaleString()}`;
+
+  let filtered = baseFiltered;
+  if (state.zeroFilter === 'zero') filtered = filtered.filter((s) => !s.isPurchased);
+  else if (state.zeroFilter === 'purchased') filtered = filtered.filter((s) => s.isPurchased);
+  filtered = applyZeroSort(filtered, state.zeroSort);
+  state.lastZeroFilteredShops = filtered;
+
+  if ($('zpVisibleCount')) $('zpVisibleCount').textContent = `${filtered.length.toLocaleString()} shops`;
+
+  if (totalShops === 0) {
+    $('zeroShopBody').innerHTML = '<tr><td colspan="6" class="left">Outlet List (SHOPDATA) upload karein Zero Purchase report dekhne ke liye.</td></tr>';
+    $('zeroShopFoot').innerHTML = '';
+    $('zeroDsrBody').innerHTML = '<tr><td colspan="5" class="left">No DSR data.</td></tr>';
+    $('zeroDsrFoot').innerHTML = '';
+    return;
+  }
+
+  const displayRows = filtered.slice(0, 1500);
+  $('zeroShopBody').innerHTML = displayRows.length === 0
+    ? '<tr><td colspan="6" class="left">No matching shops found.</td></tr>'
+    : displayRows.map((s) => `
+      <tr>
+        <td class="left">${s.rawCode}</td>
+        <td class="left">${s.popName}</td>
+        <td class="left brand-cell">${s.dsrName}</td>
+        <td class="left">${s.section}</td>
+        <td style="text-align: center;"><span class="pct-badge ${s.isPurchased ? 'pct-green' : 'pct-red'}">${s.status}</span></td>
+        <td>${s.activeBrands}</td>
+      </tr>
+    `).join('');
+
+  const visPurchased = filtered.filter((s) => s.isPurchased).length;
+  const visZero = filtered.length - visPurchased;
+  const visBrands = filtered.reduce((acc, s) => acc + s.activeBrands, 0);
+  $('zeroShopFoot').innerHTML = `
+    <tr>
+      <td class="left">GRAND TOTAL</td>
+      <td class="left">Visible: ${filtered.length.toLocaleString()}${filtered.length > 1500 ? ' (showing 1,500)' : ''}</td>
+      <td></td>
+      <td></td>
+      <td style="text-align: center;">Pur: ${visPurchased.toLocaleString()} | Zero: ${visZero.toLocaleString()}</td>
+      <td>${visBrands.toLocaleString()}</td>
+    </tr>
+  `;
+
+  const dsrRows = Object.values(dsrSummary).sort((a, b) => b.zero - a.zero || a.dsrName.localeCompare(b.dsrName));
+  $('zeroDsrBody').innerHTML = dsrRows.map((d) => {
+    const rate = d.total > 0 ? d.purchased / d.total : 0;
+    return `
+      <tr>
+        <td class="left brand-cell">${d.dsrName}</td>
+        <td>${fmtInt(d.total)}</td>
+        <td class="cell-green-text">${fmtInt(d.purchased)}</td>
+        <td class="cell-red-text">${fmtInt(d.zero)}</td>
+        <td><span class="pct-badge ${pctClass(rate)}">${fmtPct(rate, 1)}</span></td>
+      </tr>
+    `;
+  }).join('');
+
+  $('zeroDsrFoot').innerHTML = `
+    <tr>
+      <td class="left">TOTAL</td>
+      <td>${fmtInt(totalShops)}</td>
+      <td>${fmtInt(totalPurchased)}</td>
+      <td>${fmtInt(totalZero)}</td>
+      <td>${fmtPct(buyingRatio, 1)}</td>
+    </tr>
+  `;
+}
+function renderSkuDetails() {
+  if (!state.bookingData) return;
+  const brandSel = $('skuBrandFilter');
+  const prevBrand = brandSel.value;
+  const brands = new Set();
+  (state.bookingData.targetRows || []).forEach((r) => r.brand && brands.add(r.brand));
+  (state.bookingData.bookingRows || []).forEach((r) => r.brand && brands.add(r.brand));
+  brandSel.innerHTML = '<option value="ALL">All Brands</option>';
+  Array.from(brands).sort().forEach((b) => {
+    const opt = document.createElement('option'); opt.value = b; opt.textContent = b; brandSel.appendChild(opt);
+  });
+  if (brands.has(prevBrand)) brandSel.value = prevBrand;
+
+  const dataset = $('skuDatasetSelect').value;
+  const brandFilter = brandSel.value;
+  const q = $('skuSearchInput').value.trim().toLowerCase();
+  const foot = $('skuTableFoot');
+
+  if (state.skuView === 'division') {
+    const brandDivMap = buildBrandDivisionMap();
+    const dsrDivMap = {};
+    const ensureDsr = (dsr) => {
+      if (!dsrDivMap[dsr]) {
+        dsrDivMap[dsr] = { dsr, BAKERY: 0, BISCUITS: 0, CONFECTIONERY: 0, total: 0, targetTotal: 0, bills: 0 };
+      }
+      return dsrDivMap[dsr];
+    };
+
+    if (dataset === 'target') {
+      for (const r of state.bookingData.targetRows || []) {
+        if (!r.dsr) continue;
+        if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+        if (q && !r.dsr.toLowerCase().includes(q) && !(r.sku || '').toLowerCase().includes(q) && !(r.brand || '').toLowerCase().includes(q)) continue;
+        const div = brandDivMap[(r.brand || '').toUpperCase()] || 'CONFECTIONERY';
+        const mappedDsr = mapHistoricalDsrName(r.dsr, div) || r.dsr;
+        const item = ensureDsr(mappedDsr);
+        if (item[div] !== undefined) item[div] += r.mtdSales || 0;
+        item.total += r.mtdSales || 0;
+        item.targetTotal += r.mtdTarget || 0;
+      }
+
+      const rows = Object.values(dsrDivMap).sort((a, b) => b.total - a.total || a.dsr.localeCompare(b.dsr));
+      $('skuTableHead').innerHTML = `<tr><th class="left">DSR NAME</th><th>BAKERY (BAK)</th><th>BISCUITS (BIS)</th><th>CONFECTIONERY (CONF)</th><th>TOTAL ACH (CTN)</th><th>TOTAL TARGET (CTN)</th></tr>`;
+      $('skuTableBody').innerHTML = rows.length === 0
+        ? '<tr><td colspan="6" class="left">No DSR data found.</td></tr>'
+        : rows.map((r) => `
+          <tr>
+            <td class="left brand-cell">${r.dsr}</td>
+            <td>${fmt(r.BAKERY)}</td>
+            <td>${fmt(r.BISCUITS)}</td>
+            <td>${fmt(r.CONFECTIONERY)}</td>
+            <td><strong>${fmt(r.total)}</strong></td>
+            <td>${fmt(r.targetTotal)}</td>
+          </tr>
+        `).join('');
+
+      const totBak = rows.reduce((s, r) => s + r.BAKERY, 0);
+      const totBis = rows.reduce((s, r) => s + r.BISCUITS, 0);
+      const totConf = rows.reduce((s, r) => s + r.CONFECTIONERY, 0);
+      const totAll = rows.reduce((s, r) => s + r.total, 0);
+      const totTgt = rows.reduce((s, r) => s + r.targetTotal, 0);
+      if (foot) {
+        foot.innerHTML = rows.length === 0 ? '' : `
+          <tr>
+            <td class="left">GRAND TOTAL (${rows.length} DSRs)</td>
+            <td>${fmt(totBak)}</td>
+            <td>${fmt(totBis)}</td>
+            <td>${fmt(totConf)}</td>
+            <td>${fmt(totAll)}</td>
+            <td>${fmt(totTgt)}</td>
+          </tr>
+        `;
+      }
+    } else {
+      for (const r of state.bookingData.bookingRows || []) {
+        if (!r.dsr) continue;
+        if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+        if (q && !r.dsr.toLowerCase().includes(q) && !(r.sku || '').toLowerCase().includes(q) && !(r.brand || '').toLowerCase().includes(q)) continue;
+        const div = brandDivMap[(r.brand || '').toUpperCase()] || 'CONFECTIONERY';
+        const mappedDsr = mapHistoricalDsrName(r.dsr, div) || r.dsr;
+        const item = ensureDsr(mappedDsr);
+        if (item[div] !== undefined) item[div] += r.ctn || 0;
+        item.total += r.ctn || 0;
+        item.bills += r.bill || 0;
+      }
+
+      const rows = Object.values(dsrDivMap).sort((a, b) => b.total - a.total || a.dsr.localeCompare(b.dsr));
+      $('skuTableHead').innerHTML = `<tr><th class="left">DSR NAME</th><th>BAKERY (BAK)</th><th>BISCUITS (BIS)</th><th>CONFECTIONERY (CONF)</th><th>TOTAL CTN</th><th>BILLS</th></tr>`;
+      $('skuTableBody').innerHTML = rows.length === 0
+        ? '<tr><td colspan="6" class="left">No booking data found.</td></tr>'
+        : rows.map((r) => `
+          <tr>
+            <td class="left brand-cell">${r.dsr}</td>
+            <td>${fmt(r.BAKERY)}</td>
+            <td>${fmt(r.BISCUITS)}</td>
+            <td>${fmt(r.CONFECTIONERY)}</td>
+            <td><strong>${fmt(r.total)}</strong></td>
+            <td>${fmtInt(r.bills)}</td>
+          </tr>
+        `).join('');
+
+      const totBak = rows.reduce((s, r) => s + r.BAKERY, 0);
+      const totBis = rows.reduce((s, r) => s + r.BISCUITS, 0);
+      const totConf = rows.reduce((s, r) => s + r.CONFECTIONERY, 0);
+      const totAll = rows.reduce((s, r) => s + r.total, 0);
+      const totBills = rows.reduce((s, r) => s + r.bills, 0);
+      if (foot) {
+        foot.innerHTML = rows.length === 0 ? '' : `
+          <tr>
+            <td class="left">GRAND TOTAL (${rows.length} DSRs)</td>
+            <td>${fmt(totBak)}</td>
+            <td>${fmt(totBis)}</td>
+            <td>${fmt(totConf)}</td>
+            <td>${fmt(totAll)}</td>
+            <td>${fmtInt(totBills)}</td>
+          </tr>
+        `;
+      }
+    }
+    return;
+  }
+
+  if (dataset === 'target') {
+    $('skuTableHead').innerHTML = `<tr><th class="left">DSR NAME</th><th class="left">BRAND</th><th class="left">SKU DESCRIPTION</th><th>MTD TARGET</th><th>MTD SALES</th><th>ACH %</th></tr>`;
+    const allFiltered = (state.bookingData.targetRows || [])
+      .filter((r) => brandFilter === 'ALL' || r.brand === brandFilter)
+      .filter((r) => !q || r.dsr.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q) || r.brand.toLowerCase().includes(q));
+    const filtered = allFiltered.slice(0, 300);
+    $('skuTableBody').innerHTML = filtered.length === 0
+      ? '<tr><td colspan="6" class="left">No target data found.</td></tr>'
+      : filtered.map((r) => {
+          const ach = r.mtdTarget > 0 ? r.mtdSales / r.mtdTarget : 0;
+          return `<tr><td class="left">${r.dsr}</td><td class="left">${r.brand}</td><td class="left">${r.sku}</td><td>${fmt(r.mtdTarget)}</td><td>${fmt(r.mtdSales)}</td><td><span class="pct-badge ${pctClass(ach)}">${fmtPct(ach)}</span></td></tr>`;
+        }).join('');
+    if (foot) {
+      const totTgt = allFiltered.reduce((s, r) => s + (r.mtdTarget || 0), 0);
+      const totSales = allFiltered.reduce((s, r) => s + (r.mtdSales || 0), 0);
+      const totAch = totTgt > 0 ? totSales / totTgt : 0;
+      foot.innerHTML = allFiltered.length === 0 ? '' : `
+        <tr class="grand-total-row">
+          <td class="left" colspan="3">GRAND TOTAL (${allFiltered.length.toLocaleString()} rows)</td>
+          <td>${fmt(totTgt)}</td>
+          <td>${fmt(totSales)}</td>
+          <td>${fmtPct(totAch)}</td>
+        </tr>
+      `;
+    }
+  } else {
+    $('skuTableHead').innerHTML = `<tr><th class="left">DSR</th><th class="left">CHANNEL</th><th class="left">BRAND</th><th class="left">SKU</th><th>CTN</th><th>BILL</th></tr>`;
+    const allFiltered = (state.bookingData.bookingRows || [])
+      .filter((r) => brandFilter === 'ALL' || r.brand === brandFilter)
+      .filter((r) => !q || r.dsr.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q) || r.brand.toLowerCase().includes(q));
+    const filtered = allFiltered.slice(0, 300);
+    $('skuTableBody').innerHTML = filtered.length === 0
+      ? '<tr><td colspan="6" class="left">No booking data found.</td></tr>'
+      : filtered.map((r) => `
+          <tr><td class="left">${r.dsr}</td><td class="left">${r.channel}</td><td class="left">${r.brand}</td><td class="left">${r.sku}</td><td>${fmt(r.ctn)}</td><td>${r.bill}</td></tr>
+        `).join('');
+    if (foot) {
+      const totCtn = allFiltered.reduce((s, r) => s + (r.ctn || 0), 0);
+      const totBills = allFiltered.reduce((s, r) => s + (r.bill || 0), 0);
+      foot.innerHTML = allFiltered.length === 0 ? '' : `
+        <tr class="grand-total-row">
+          <td class="left" colspan="4">GRAND TOTAL (${allFiltered.length.toLocaleString()} rows)</td>
+          <td>${fmt(totCtn)}</td>
+          <td>${fmtInt(totBills)}</td>
+        </tr>
+      `;
+    }
+  }
+}
+
+function mapKpiDsrName(rawDsr) {
+  const dsr = String(rawDsr || '').trim();
+  if (!dsr) return '';
+  const u = dsr.toUpperCase();
+  if (u === 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)') return 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)';
+  if (u === 'OB08-FARHAN BAIG-MERGE-T/W-(A)') return 'OB08-MUHAMMAD HUSSAIN-MERGE-T/W-(A)';
+  if (u === 'OB08-MSR SAJJAD HUSSAIN-MERGE-T/W-(A)' || u === 'OB08-MSR SAJJAD HUSSAIN-MERGE-(A)') return 'OB08-MSR SAJJAD HUSSAIN-MERGE-(A)';
+  if (u === 'OB14-ARSHAD IQBAL-MERGE-(A)' || u === 'OB14-SHAMS TABRAIZ-MERGE-(A)') return 'OB14-SHAMS TABRAIZ-Merge-(A)';
+  if (u === 'OB25-SHAMS TABRREEZ-WS-(G)' || u === 'OB25-FAISAL AHMED-WS-(G)') return 'OB25-FAISAL AHMED-WS-(G)';
+  if (u === 'OB10-VACANT-CONF-(A)' || u === '0033-OB10-VACANT-CONF-(A)-OB') return 'OB10-RAFI ALI AHMED-CONF-(A)';
+  if (u === '0032-OB10-ZIA-UL-HAQ-BISC-(A)-OB') return 'OB10-ZIA-UL-HAQ-BISC-(A)';
+  return dsr;
+}
+
+function renderKpiReport() {
+  const hdrEl = $('kpiTableBlueHeader');
+  if (hdrEl) {
+    const periodLbl = (state.kpiPeriod || 'CM') === 'LM' ? 'LM' : 'CM';
+    const divSel = $('kpiDivisionFilter');
+    const brSel = $('kpiBrandFilter');
+    const skuSel = $('kpiSkuFilter');
+    const tsoSel = $('kpiTsoFilter');
+    const divLbl = divSel?.options[divSel.selectedIndex]?.text || 'All Divisions';
+    const brLbl = brSel?.options[brSel.selectedIndex]?.text || 'All Brands';
+    const skuLbl = skuSel?.options[skuSel.selectedIndex]?.text || 'All SKUs';
+    const tsoLbl = tsoSel?.options[tsoSel.selectedIndex]?.text || 'ALL TSO';
+    const qLbl = ($('kpiSearchInput')?.value || '').trim();
+    const parts = [
+      `KPI'S REPORT — PRODUCTIVITY, DROP SIZE & THROUGHPUT`,
+      `Month: ${periodLbl}`,
+      `Div: ${divLbl}`,
+      `Brand: ${brLbl}`,
+      `SKU: ${skuLbl}`,
+      `Team: ${tsoLbl}`
+    ];
+    if (qLbl) parts.push(`Search: "${qLbl}"`);
+    hdrEl.textContent = parts.join('  |  ');
+  }
+  if (!state.bookingData || !$('kpiReportBody')) return;
+
+  const outletRows = state.bookingData.outletRows || [];
+  const salesDumpRows = state.bookingData.salesDumpRows || [];
+  const lmSalesDumpRows = state.bookingData.lmSalesDumpRows || [];
+  const isLm = state.kpiPeriod === 'lm';
+
+  let cmYm = '';
+  for (const r of salesDumpRows) {
+    if (r.fullDate && r.fullDate.slice(0, 7) > cmYm) cmYm = r.fullDate.slice(0, 7);
+  }
+  let lmYm = '';
+  if (cmYm) {
+    const [yy, mm] = cmYm.split('-').map(Number);
+    const prevDate = new Date(yy, mm - 2, 1);
+    lmYm = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  const cmPeriodRows = cmYm ? salesDumpRows.filter((r) => (r.fullDate || '').startsWith(cmYm)) : salesDumpRows;
+  const lmPeriodRows = lmSalesDumpRows.length > 0
+    ? lmSalesDumpRows
+    : (lmYm ? salesDumpRows.filter((r) => (r.fullDate || '').startsWith(lmYm)) : []);
+
+  let cmRows = [];
+  let activePeriodLabel = 'CM Sales Dump';
+  if (isLm) {
+    cmRows = lmPeriodRows;
+    const firstDt = lmPeriodRows.find((r) => r.fullDate)?.fullDate?.slice(0, 7) || lmYm;
+    activePeriodLabel = `LM Sales Dump${firstDt ? ` (${firstDt})` : ''}`;
+  } else {
+    cmRows = cmPeriodRows;
+    activePeriodLabel = `CM Sales Dump${cmYm ? ` (${cmYm})` : ''}`;
+  }
+
+  if ($('kpiSubtitle')) {
+    $('kpiSubtitle').textContent = `Outlet List (SHOPDATA) + ${activePeriodLabel} — CM & LM SKU/Bill Comparison`;
+  }
+
+  const divFilter = $('kpiDivisionFilter')?.value || 'ALL';
+
+  // Populate Brand dropdown (cascaded by Division)
+  const brandSel = $('kpiBrandFilter');
+  let brandFilter = 'ALL';
+  if (brandSel) {
+    const prevBrand = brandSel.value || 'ALL';
+    const brandSet = new Set();
+    for (const r of cmRows) {
+      if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
+      if (r.brand) brandSet.add(r.brand);
+    }
+    const brands = Array.from(brandSet).sort();
+    brandSel.innerHTML = '<option value="ALL">All Brands</option>';
+    brands.forEach((b) => {
+      const opt = document.createElement('option');
+      opt.value = b;
+      opt.textContent = b;
+      brandSel.appendChild(opt);
+    });
+    brandSel.value = brands.includes(prevBrand) ? prevBrand : 'ALL';
+    brandFilter = brandSel.value;
+  }
+
+  // Populate SKU dropdown (cascaded by Division + Brand)
+  const skuSel = $('kpiSkuFilter');
+  let skuFilter = 'ALL';
+  if (skuSel) {
+    const prevSku = skuSel.value || 'ALL';
+    const skuSet = new Set();
+    for (const r of cmRows) {
+      if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
+      if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+      if (r.sku) skuSet.add(r.sku);
+    }
+    const skus = Array.from(skuSet).sort();
+    skuSel.innerHTML = '<option value="ALL">All SKUs</option>';
+    skus.forEach((s) => {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = s;
+      skuSel.appendChild(opt);
+    });
+    skuSel.value = skus.includes(prevSku) ? prevSku : 'ALL';
+    skuFilter = skuSel.value;
+  }
+
+  const tsoFilter = $('kpiTsoFilter')?.value || 'ALL TSO';
+  const allowed = tsoFilter === 'ALL TSO' ? null : new Set(state.tsoMapping[tsoFilter] || []);
+  const q = ($('kpiSearchInput')?.value || '').trim().toLowerCase();
+
+  const dsrStats = {};
+  const ensure = (dsr) => {
+    if (!dsrStats[dsr]) {
+      dsrStats[dsr] = {
+        dsr,
+        coveredSet: new Set(),
+        productiveSet: new Set(),
+        billSet: new Set(),
+        skuLineSet: new Set(),
+        rawLines: 0,
+        netSale: 0,
+        cmBillSet: new Set(),
+        cmSkuLineSet: new Set(),
+        cmRawLines: 0,
+        lmBillSet: new Set(),
+        lmSkuLineSet: new Set(),
+        lmRawLines: 0
+      };
+    }
+    return dsrStats[dsr];
+  };
+
+  const isAllowedKpiDsr = (mapped, raw) => {
+    if (!allowed) return true;
+    if (allowed.has(mapped) || allowed.has(raw)) return true;
+    if (mapped === 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)' && (allowed.has('OB10-ZIA-UL-HAQ-BISC-(A)') || allowed.has('OB10-RAFI ALI AHMED-CONF-(A)'))) return true;
+    return false;
+  };
+
+  // Covered Outlets from Shop Data (Outlet List)
+  for (const r of outletRows) {
+    const cleanCode = standardizePop(r.popCode || r.popLongCode || '');
+    if (!cleanCode || !r.dsr) continue;
+    const mapped = mapKpiDsrName(r.dsr) || r.dsr;
+    if (!isAllowedKpiDsr(mapped, r.dsr)) continue;
+    ensure(mapped).coveredSet.add(cleanCode);
+  }
+
+  // Active Period Metrics (CM or LM)
+  let matchedRowsCount = 0;
+  for (const r of cmRows) {
+    if (!r.dsr || !r.pop) continue;
+    if ((r.qtyCtn || 0) <= 0) continue;
+    if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
+    if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+    if (skuFilter !== 'ALL' && r.sku !== skuFilter) continue;
+
+    const mapped = mapKpiDsrName(r.dsr) || r.dsr;
+    if (!isAllowedKpiDsr(mapped, r.dsr)) continue;
+
+    matchedRowsCount += 1;
+    const cleanCode = standardizePop(r.pop);
+    const dt = (r.fullDate || '').slice(0, 10);
+    const d = ensure(mapped);
+    d.productiveSet.add(cleanCode);
+    const billKey = `${cleanCode}|${dt}`;
+    d.billSet.add(billKey);
+    if (r.sku) d.skuLineSet.add(`${billKey}|${r.sku}`);
+    d.rawLines += 1;
+    d.netSale += r.netSale || 0;
+  }
+
+  // CM SKU/Bill always tracked from cmPeriodRows
+  for (const r of cmPeriodRows) {
+    if (!r.dsr || !r.pop || (r.qtyCtn || 0) <= 0) continue;
+    if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
+    if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+    if (skuFilter !== 'ALL' && r.sku !== skuFilter) continue;
+    const mapped = mapKpiDsrName(r.dsr) || r.dsr;
+    if (!isAllowedKpiDsr(mapped, r.dsr)) continue;
+    const cleanCode = standardizePop(r.pop);
+    const dt = (r.fullDate || '').slice(0, 10);
+    const billKey = `${cleanCode}|${dt}`;
+    const d = ensure(mapped);
+    d.cmBillSet.add(billKey);
+    if (r.sku) d.cmSkuLineSet.add(`${billKey}|${r.sku}`);
+    d.cmRawLines += 1;
+  }
+
+  // LM SKU/Bill always tracked from lmPeriodRows
+  for (const r of lmPeriodRows) {
+    if (!r.dsr || !r.pop || (r.qtyCtn || 0) <= 0) continue;
+    if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
+    if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+    if (skuFilter !== 'ALL' && r.sku !== skuFilter) continue;
+    const mapped = mapKpiDsrName(r.dsr) || r.dsr;
+    if (!isAllowedKpiDsr(mapped, r.dsr)) continue;
+    const cleanCode = standardizePop(r.pop);
+    const dt = (r.fullDate || '').slice(0, 10);
+    const billKey = `${cleanCode}|${dt}`;
+    const d = ensure(mapped);
+    d.lmBillSet.add(billKey);
+    if (r.sku) d.lmSkuLineSet.add(`${billKey}|${r.sku}`);
+    d.lmRawLines += 1;
+  }
+
+  const filteredStats = Object.values(dsrStats)
+    .filter((d) => !q || d.dsr.toLowerCase().includes(q));
+
+  // Distinct totals across all filtered DSRs
+  const allCoveredSet = new Set();
+  const allProductiveSet = new Set();
+  const allBillSet = new Set();
+  const allSkuLineSet = new Set();
+  const allCmBillSet = new Set();
+  const allCmSkuLineSet = new Set();
+  const allLmBillSet = new Set();
+  const allLmSkuLineSet = new Set();
+  let totRawLines = 0;
+  let totCmRawLines = 0;
+  let totLmRawLines = 0;
+  let totNetSale = 0;
+
+  let rows = filteredStats
+    .map((d) => {
+      d.coveredSet.forEach((p) => allCoveredSet.add(p));
+      d.productiveSet.forEach((p) => allProductiveSet.add(p));
+      d.billSet.forEach((b) => allBillSet.add(b));
+      d.skuLineSet.forEach((s) => allSkuLineSet.add(s));
+      d.cmBillSet.forEach((b) => allCmBillSet.add(b));
+      d.cmSkuLineSet.forEach((s) => allCmSkuLineSet.add(s));
+      d.lmBillSet.forEach((b) => allLmBillSet.add(b));
+      d.lmSkuLineSet.forEach((s) => allLmSkuLineSet.add(s));
+      totRawLines += d.rawLines;
+      totCmRawLines += d.cmRawLines;
+      totLmRawLines += d.lmRawLines;
+      totNetSale += d.netSale;
+
+      const covered = d.coveredSet.size;
+      const productive = d.productiveSet.size;
+      const productivity = covered > 0 ? productive / covered : 0;
+      const zero = covered - productive;
+      const bills = d.billSet.size;
+      const cmBills = d.cmBillSet.size;
+      const cmSkuLines = d.cmSkuLineSet.size > 0 ? d.cmSkuLineSet.size : d.cmRawLines;
+      const cmSkuPerBill = cmBills > 0 ? cmSkuLines / cmBills : 0;
+      const lmBills = d.lmBillSet.size;
+      const lmSkuLines = d.lmSkuLineSet.size > 0 ? d.lmSkuLineSet.size : d.lmRawLines;
+      const lmSkuPerBill = lmBills > 0 ? lmSkuLines / lmBills : 0;
+      const dropSize = bills > 0 ? d.netSale / bills : 0;
+      const throughput = productive > 0 ? d.netSale / productive : 0;
+      return {
+        dsr: d.dsr,
+        covered,
+        productive,
+        productivity,
+        zero,
+        cmSkuPerBill,
+        lmSkuPerBill,
+        dropSize,
+        throughput
+      };
+    })
+    .sort((a, b) => b.throughput - a.throughput || b.productive - a.productive || a.dsr.localeCompare(b.dsr));
+
+  const totCovered = allCoveredSet.size;
+  const totProductive = allProductiveSet.size;
+  const totZero = totCovered - totProductive;
+  const totProductivity = totCovered > 0 ? totProductive / totCovered : 0;
+  const totBills = allBillSet.size;
+  const totCmBills = allCmBillSet.size;
+  const totCmSkuLines = allCmSkuLineSet.size > 0 ? allCmSkuLineSet.size : totCmRawLines;
+  const totCmSkuPerBill = totCmBills > 0 ? totCmSkuLines / totCmBills : 0;
+  const totLmBills = allLmBillSet.size;
+  const totLmSkuLines = allLmSkuLineSet.size > 0 ? allLmSkuLineSet.size : totLmRawLines;
+  const totLmSkuPerBill = totLmBills > 0 ? totLmSkuLines / totLmBills : 0;
+  const totDropSize = totBills > 0 ? totNetSale / totBills : 0;
+  const totThroughput = totProductive > 0 ? totNetSale / totProductive : 0;
+
+  if ($('kpiRepCovered')) $('kpiRepCovered').textContent = fmtInt(totCovered);
+  if ($('kpiRepProductive')) $('kpiRepProductive').textContent = fmtInt(totProductive);
+  if ($('kpiRepProductivity')) $('kpiRepProductivity').textContent = `Productivity: ${fmtPct(totProductivity, 1)}`;
+  if ($('kpiRepZero')) $('kpiRepZero').textContent = fmtInt(totZero);
+  if ($('kpiRepMeta')) $('kpiRepMeta').textContent = `${activePeriodLabel}: ${matchedRowsCount.toLocaleString()} rows`;
+  if ($('kpiRepDropSize')) $('kpiRepDropSize').textContent = fmtInt(totDropSize);
+  if ($('kpiRepThroughput')) $('kpiRepThroughput').textContent = `Throughput: ${fmtInt(totThroughput)} | SKU/Bill CM: ${totCmSkuPerBill.toFixed(1)} | LM: ${totLmSkuPerBill.toFixed(1)}`;
+
+  const tbody = $('kpiReportBody');
+  const tfoot = $('kpiReportFoot');
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="9" class="left">${isLm ? 'LM Sales Dump upload nahi hai — Portals & Login se LM Sales Dump upload karein.' : 'Outlet List aur CM Sales Dump upload karein KPI\'s Report dekhne ke liye.'}</td></tr>`;
+    tfoot.innerHTML = '';
+    return;
+  }
+
+  tbody.innerHTML = rows.map((r) => `
+    <tr>
+      <td class="left brand-cell">${r.dsr}</td>
+      <td>${fmtInt(r.covered)}</td>
+      <td>${fmtInt(r.productive)}</td>
+      <td><span class="pct-badge ${pctClass(r.productivity)}">${fmtPct(r.productivity, 1)}</span></td>
+      <td class="${r.zero > 0 ? 'cell-red-text' : 'cell-green-text'}">${fmtInt(r.zero)}</td>
+      <td>${r.cmSkuPerBill.toFixed(1)}</td>
+      <td>${r.lmSkuPerBill.toFixed(1)}</td>
+      <td>${fmtInt(r.dropSize)}</td>
+      <td><strong>${fmtInt(r.throughput)}</strong></td>
+    </tr>
+  `).join('');
+
+  tfoot.innerHTML = `
+    <tr>
+      <td class="left">Total</td>
+      <td>${fmtInt(totCovered)}</td>
+      <td>${fmtInt(totProductive)}</td>
+      <td>${fmtPct(totProductivity, 1)}</td>
+      <td>${fmtInt(totZero)}</td>
+      <td>${totCmSkuPerBill.toFixed(1)}</td>
+      <td>${totLmSkuPerBill.toFixed(1)}</td>
+      <td>${fmtInt(totDropSize)}</td>
+      <td>${fmtInt(totThroughput)}</td>
+    </tr>
+  `;
+}
+
+function formatTodayPlanDate() {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const now = new Date();
+  return `${now.getDate()} ${months[now.getMonth()]} ${String(now.getFullYear()).slice(-2)}`;
+}
+
+function buildTodayPlanMessage(stats, tsoFilter) {
+  const distName = ($('todayPlanDistInput')?.value || 'Rehman Enterprises BR2 - Karachi').trim();
+  const dateVal = ($('todayPlanDateInput')?.value || formatTodayPlanDate()).trim();
+  const headerLines = [`Date: ${dateVal}`, `Dist Name: ${distName}`];
+  if (tsoFilter && tsoFilter !== 'ALL TSO') {
+    headerLines.push(formatTseTsmLabel(tsoFilter));
+  }
+  return [
+    ...headerLines,
+    '',
+    `Retail DSRs: ${stats.retailDsrCount}`,
+    `Retail Booking: ${Math.round(stats.retailBooking)} ctn`,
+    '',
+    `WS DSRs: ${stats.wsDsrCount}`,
+    `WS Booking: ${Math.round(stats.wsBooking)} ctn`,
+    '',
+    `Segregation DSRs: ${stats.segDsrCount}`,
+    `Segregation Booking: ${Math.round(stats.segBooking)} ctn`,
+    '',
+    `Total Dist Booking: ${Math.round(stats.totalBooking)} ctn`
+  ].join('\n');
+}
+
+function buildCategoryAskingMessage(catStats, tsoFilter) {
+  const distName = ($('todayPlanDistInput')?.value || 'Rehman Enterprises BR2 - Karachi').trim();
+  const dateVal = ($('todayPlanDateInput')?.value || formatTodayPlanDate()).trim();
+  const b = catStats.BISCUITS;
+  const c = catStats.CONFECTIONERY;
+  const k = catStats.BAKERY;
+  const totAsk = Math.round(b.asking) + Math.round(c.asking) + Math.round(k.asking);
+  const totBok = Math.round(b.booking) + Math.round(c.booking) + Math.round(k.booking);
+  const lines = [`Date: ${dateVal}`, `Dist Name: ${distName}`];
+  if (tsoFilter && tsoFilter !== 'ALL TSO') {
+    lines.push(formatTseTsmLabel(tsoFilter));
+  }
+  lines.push(
+    'Booking',
+    '',
+    'Bisc category',
+    `Today asking: ${Math.round(b.asking)}`,
+    `Today booking: ${Math.round(b.booking)}`,
+    '',
+    'Confi category',
+    `Today asking: ${Math.round(c.asking)}`,
+    `Today booking: ${Math.round(c.booking)}`,
+    '',
+    "Bakery category's",
+    `Today asking: ${Math.round(k.asking)}`,
+    `Today booking: ${Math.round(k.booking)}`,
+    '',
+    `Today asking: ${totAsk}`,
+    `Today booking: ${totBok}`
+  );
+  return lines.join('\n');
+}
+
+function buildSamplingSmsMessage(samplingStats, tsoFilter) {
+  const lines = [];
+  if (tsoFilter && tsoFilter !== 'ALL TSO') {
+    lines.push(formatTseTsmLabel(tsoFilter));
+  } else {
+    lines.push('TSM: Danish Raees (All Area)');
+  }
+  lines.push(`Sampling brand name: ${samplingStats.brand}`);
+  if (samplingStats.sku && samplingStats.sku !== 'ALL SKUS') {
+    lines.push(`Sampling SKU: ${samplingStats.sku}`);
+  }
+  lines.push(
+    `No. Of DSRs who did sampling : ${String(samplingStats.dsrCount).padStart(2, '0')}`,
+    `Total Ctns booked : ${fmt(samplingStats.ctn, 2)}`,
+    `Total number of bills : ${fmtInt(samplingStats.bills)}`
+  );
+  return lines.join('\n');
+}
+
+function buildTsePlanSmsMessage(tseRows, totals) {
+  const distName = ($('todayPlanDistInput')?.value || 'Rehman Enterprises BR2 - Karachi').trim();
+  const dateVal = ($('todayPlanDateInput')?.value || formatTodayPlanDate()).trim();
+  const workingDays = Math.max(1, Number(state.settings.workingDays) || 27);
+  const dayPassed = Math.max(0, Number(state.settings.dayPassed) || 0);
+  const timeGone = workingDays > 0 ? dayPassed / workingDays : 0;
+  const lines = [
+    `Date: ${dateVal}`,
+    `Dist Name: ${distName}`,
+    'TSM: Danish Raees',
+    `Time Gone: ${fmtPct(timeGone, 1)}`,
+    ''
+  ];
+  for (const r of tseRows) {
+    lines.push(
+      `${r.label} (DSRs: ${r.dsrCount})`,
+      `TGT: ${fmtInt(r.tgt)} | ACH: ${fmtInt(r.ach)} (${fmtPct(r.achPct, 0)})`,
+      `RPD: ${fmtInt(r.rpd)} | Today Booking: ${fmtInt(r.booking)}`,
+      `Retail Booking: ${fmtInt(r.retailBok)} | W/S Booking: ${fmtInt(r.wsBok)}`,
+      ''
+    );
+  }
+  if (tseRows.length > 1) {
+    lines.push(
+      `TOTAL DIST (DSRs: ${totals.dsrCount})`,
+      `TGT: ${fmtInt(totals.tgt)} | ACH: ${fmtInt(totals.ach)} (${fmtPct(totals.achPct, 0)})`,
+      `RPD: ${fmtInt(totals.rpd)} | Today Booking: ${fmtInt(totals.booking)}`,
+      `Retail Booking: ${fmtInt(totals.retailBok)} | W/S Booking: ${fmtInt(totals.wsBok)}`
+    );
+  }
+  return lines.join('\n').trim();
+}
+
+function buildTseOnlyPlanSmsMessage(tseRows, totals) {
+  const distName = ($('todayPlanDistInput')?.value || 'Rehman Enterprises BR2 - Karachi').trim();
+  const dateVal = ($('todayPlanDateInput')?.value || formatTodayPlanDate()).trim();
+  const workingDays = Math.max(1, Number(state.settings.workingDays) || 27);
+  const dayPassed = Math.max(0, Number(state.settings.dayPassed) || 0);
+  const timeGone = workingDays > 0 ? dayPassed / workingDays : 0;
+  const lines = [
+    `Date: ${dateVal}`,
+    `Dist Name: ${distName}`,
+    'TSM: Danish Raees',
+    `Time Gone: ${fmtPct(timeGone, 1)}`,
+    ''
+  ];
+  for (const r of tseRows) {
+    lines.push(
+      `${r.label} (DSRs: ${r.dsrCount})`,
+      `TGT: ${fmtInt(r.tgt)} | ACH: ${fmtInt(r.ach)} (${fmtPct(r.achPct, 0)})`,
+      `RPD: ${fmtInt(r.rpd)} | Today Plan: ${fmtInt(r.todayPlan)}`,
+      `Retail Plan: ${fmtInt(r.retailPlan)} | W/S Plan: ${fmtInt(r.wsPlan)}`,
+      ''
+    );
+  }
+  if (tseRows.length > 1) {
+    lines.push(
+      `TOTAL DIST (DSRs: ${totals.dsrCount})`,
+      `TGT: ${fmtInt(totals.tgt)} | ACH: ${fmtInt(totals.ach)} (${fmtPct(totals.achPct, 0)})`,
+      `RPD: ${fmtInt(totals.rpd)} | Today Plan: ${fmtInt(totals.todayPlan)}`,
+      `Retail Plan: ${fmtInt(totals.retailPlan)} | W/S Plan: ${fmtInt(totals.wsPlan)}`
+    );
+  }
+  return lines.join('\n').trim();
+}
+
+function renderTodayPlan() {
+  if (!state.bookingData || !$('todayPlanBody')) return;
+
+  const distInp = $('todayPlanDistInput');
+  if (distInp && !distInp.dataset.initDone) {
+    const savedDist = localStorage.getItem('mayfair_today_plan_dist');
+    if (savedDist) distInp.value = savedDist;
+    distInp.dataset.initDone = '1';
+  }
+
+  const dateInp = $('todayPlanDateInput');
+  if (dateInp && !dateInp.dataset.userEdited) {
+    dateInp.value = formatTodayPlanDate();
+  }
+
+  const tsoFilter = $('todayPlanTsoFilter')?.value || 'ALL TSO';
+  const allowed = tsoFilter === 'ALL TSO' ? null : new Set(state.tsoMapping[tsoFilter] || []);
+
+  const workingDays = Math.max(1, Number(state.settings.workingDays) || 27);
+  const dayPassed = Math.max(0, Number(state.settings.dayPassed) || 0);
+  const remainingDays = Math.max(1, workingDays - dayPassed);
+
+  const brandDivMap = buildBrandDivisionMap();
+  const targetRows = state.bookingData.targetRows || [];
+  const bookingRows = state.bookingData.bookingRows || [];
+
+  // 1. Category Asking (from Brand Tracker TODAY TGT) vs Today Booking
+  const catTotals = {
+    BISCUITS: { tgt: 0, ach: 0, booking: 0, asking: 0 },
+    CONFECTIONERY: { tgt: 0, ach: 0, booking: 0, asking: 0 },
+    BAKERY: { tgt: 0, ach: 0, booking: 0, asking: 0 }
+  };
+
+  for (const r of targetRows) {
+    if (!r.dsr || !r.brand) continue;
+    const div = brandDivMap[(r.brand || '').toUpperCase()] || 'CONFECTIONERY';
+    const mapped = mapHistoricalDsrName(r.dsr, div) || r.dsr;
+    if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
+    if (catTotals[div]) {
+      catTotals[div].tgt += r.mtdTarget || 0;
+      catTotals[div].ach += r.mtdSales || 0;
+    }
+  }
+  for (const r of bookingRows) {
+    if (!r.dsr || !r.brand) continue;
+    const div = brandDivMap[(r.brand || '').toUpperCase()] || 'CONFECTIONERY';
+    const mapped = mapHistoricalDsrName(r.dsr, div) || r.dsr;
+    if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
+    if (catTotals[div]) catTotals[div].booking += r.ctn || 0;
+  }
+  for (const div of ['BISCUITS', 'CONFECTIONERY', 'BAKERY']) {
+    const c = catTotals[div];
+    // Exact Brand Tracker TODAY TGT formula: (Total TGT - MTD ACH) / Remaining Days
+    c.asking = Math.max(0, (c.tgt - c.ach) / remainingDays);
+  }
+
+  // 2. Sampling Brand dropdown + SMS 3 (from Today Booking)
+  const brandSel = $('todayPlanSamplingBrand');
+  let samplingBrand = 'BUTTER SCOTCH';
+  if (brandSel) {
+    const prevBrand = brandSel.value || 'BUTTER SCOTCH';
+    const brandSet = new Set();
+    for (const r of bookingRows) {
+      if (r.brand) brandSet.add(r.brand);
+    }
+    const brands = Array.from(brandSet).sort();
+    brandSel.innerHTML = '';
+    if (brands.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = 'BUTTER SCOTCH';
+      opt.textContent = 'BUTTER SCOTCH';
+      brandSel.appendChild(opt);
+    } else {
+      brands.forEach((b) => {
+        const opt = document.createElement('option');
+        opt.value = b;
+        opt.textContent = b;
+        brandSel.appendChild(opt);
+      });
+    }
+    if (brands.includes(prevBrand)) brandSel.value = prevBrand;
+    else if (brands.includes('BUTTER SCOTCH')) brandSel.value = 'BUTTER SCOTCH';
+    else if (brands.length > 0) brandSel.value = brands[0];
+    samplingBrand = brandSel.value;
+  }
+
+  const skuSel = $('todayPlanSamplingSku');
+  let samplingSku = 'ALL SKUS';
+  if (skuSel) {
+    const prevSku = skuSel.value || 'ALL SKUS';
+    const skuSet = new Set();
+    for (const r of bookingRows) {
+      if (!r.brand || !r.sku) continue;
+      if (r.brand.toUpperCase() === samplingBrand.toUpperCase()) {
+        skuSet.add(r.sku);
+      }
+    }
+    const skus = Array.from(skuSet).sort();
+    skuSel.innerHTML = '<option value="ALL SKUS">ALL SKUS (Brand Total)</option>';
+    skus.forEach((s) => {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = s;
+      skuSel.appendChild(opt);
+    });
+    skuSel.value = skus.includes(prevSku) ? prevSku : 'ALL SKUS';
+    samplingSku = skuSel.value;
+  }
+
+  const samplingDsrSet = new Set();
+  let samplingCtn = 0;
+  let samplingBills = 0;
+  for (const r of bookingRows) {
+    if (!r.dsr || !r.brand) continue;
+    if (r.brand.toUpperCase() !== samplingBrand.toUpperCase()) continue;
+    if (samplingSku !== 'ALL SKUS' && String(r.sku || '').toUpperCase() !== samplingSku.toUpperCase()) continue;
+    const div = brandDivMap[(r.brand || '').toUpperCase()] || '';
+    const mapped = mapHistoricalDsrName(r.dsr, div) || r.dsr;
+    if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
+    if ((r.ctn || 0) > 0 || (r.bill || 0) > 0) {
+      samplingDsrSet.add(mapped);
+    }
+    samplingCtn += r.ctn || 0;
+    samplingBills += r.bill || 0;
+  }
+
+  // 3. DSR Classification (Retail=10, WS=2, Segregation=2) & TSE/TSM Today Plan (from Brand Tracker)
+  const classifyDsr = (dsrName, channel = '') => {
+    const u = String(dsrName || '').toUpperCase();
+    const ch = String(channel || '').toUpperCase();
+    if (u.includes('-WS-') || ch.includes('WHOLESALE') || ch === 'WS') return 'WS';
+    if (u.includes('-BISC-') || u.includes('-CONF-') || u.includes('ZIA-UL-HAQ') || u.includes('RAFI ALI')) return 'SEGREGATION';
+    return 'RETAIL';
+  };
+
+  const dsrMap = {};
+  const tsoKeys = tsoFilter === 'ALL TSO' ? Object.keys(state.tsoMapping || {}) : [tsoFilter];
+  for (const tk of tsoKeys) {
+    for (const d of state.tsoMapping[tk] || []) {
+      if (HISTORICAL_ALIAS_SET.has(d.toUpperCase())) continue;
+      if (!dsrMap[d]) {
+        dsrMap[d] = { dsr: d, category: classifyDsr(d), ctn: 0, bills: 0 };
+      }
+    }
+  }
+
+  for (const r of bookingRows) {
+    if (!r.dsr) continue;
+    const div = brandDivMap[(r.brand || '').toUpperCase()] || '';
+    const mapped = mapHistoricalDsrName(r.dsr, div) || r.dsr;
+    if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
+    if (!dsrMap[mapped]) {
+      dsrMap[mapped] = { dsr: mapped, category: classifyDsr(mapped, r.channel), ctn: 0, bills: 0 };
+    }
+    dsrMap[mapped].ctn += r.ctn || 0;
+    dsrMap[mapped].bills += r.bill || 0;
+  }
+
+  const allRows = Object.values(dsrMap);
+  const mergeRows = allRows.filter((r) => r.category === 'RETAIL');
+  const segRows = allRows.filter((r) => r.category === 'SEGREGATION');
+  const wsRows = allRows.filter((r) => r.category === 'WS');
+
+  const mergeBooking = mergeRows.reduce((s, r) => s + r.ctn, 0);
+  const segBooking = segRows.reduce((s, r) => s + r.ctn, 0);
+  const retailBooking = mergeBooking + segBooking;
+  const wsBooking = wsRows.reduce((s, r) => s + r.ctn, 0);
+  const totalBooking = retailBooking + wsBooking;
+  const totalBills = allRows.reduce((s, r) => s + r.bills, 0);
+
+  const retailDsrCount = mergeRows.length + segRows.length;
+  const wsDsrCount = wsRows.length;
+  const segDsrCount = segRows.length;
+
+  if ($('tpRetailDsrCount')) $('tpRetailDsrCount').textContent = retailDsrCount;
+  if ($('tpRetailBooking')) $('tpRetailBooking').textContent = `${fmt(retailBooking, 2)} CTN`;
+  if ($('tpRetailSub')) $('tpRetailSub').textContent = `Merge (${mergeRows.length}): ${fmt(mergeBooking, 1)} | Seg (${segDsrCount}): ${fmt(segBooking, 1)} CTN`;
+
+  if ($('tpWsDsrCount')) $('tpWsDsrCount').textContent = wsDsrCount;
+  if ($('tpWsBooking')) $('tpWsBooking').textContent = `${fmt(wsBooking, 2)} CTN`;
+  if ($('tpWsSub')) $('tpWsSub').textContent = `${wsDsrCount} Wholesale DSRs`;
+
+  if ($('tpSegDsrCount')) $('tpSegDsrCount').textContent = segDsrCount;
+  if ($('tpSegBooking')) $('tpSegBooking').textContent = `${fmt(segBooking, 2)} CTN`;
+
+  if ($('tpTotalBooking')) $('tpTotalBooking').textContent = `${fmt(totalBooking, 2)} CTN`;
+  if ($('tpTotalSub')) $('tpTotalSub').textContent = `Bills: ${fmtInt(totalBills)} | Retail + WS`;
+  if ($('tpTableMeta')) $('tpTableMeta').textContent = `${allRows.length} DSRs | ${bookingRows.length.toLocaleString()} SKU lines`;
+
+  // 4. TSE / TSM Wise Today Plan Table & SMS 4 (from Brand Tracker)
+  const dsrToTso = getDsrToTsoMap();
+  const tsePlanMap = {};
+  for (const tk of tsoKeys) {
+    const activeList = (state.tsoMapping[tk] || []).filter((d) => !HISTORICAL_ALIAS_SET.has(d.toUpperCase()));
+    tsePlanMap[tk] = {
+      key: tk,
+      label: formatTseTsmLabel(tk),
+      dsrCount: activeList.length,
+      tgt: 0,
+      ach: 0,
+      booking: 0,
+      retailTgt: 0,
+      retailAch: 0,
+      retailBok: 0,
+      wsTgt: 0,
+      wsAch: 0,
+      wsBok: 0
+    };
+  }
+
+  for (const r of targetRows) {
+    if (!r.dsr) continue;
+    const div = brandDivMap[(r.brand || '').toUpperCase()] || '';
+    const mapped = mapHistoricalDsrName(r.dsr, div) || r.dsr;
+    const tk = dsrToTso[mapped] || dsrToTso[r.dsr];
+    if (!tk || !tsePlanMap[tk]) continue;
+    const grp = tsePlanMap[tk];
+    grp.tgt += r.mtdTarget || 0;
+    grp.ach += r.mtdSales || 0;
+    if (classifyDsr(mapped) === 'WS') {
+      grp.wsTgt += r.mtdTarget || 0;
+      grp.wsAch += r.mtdSales || 0;
+    } else {
+      grp.retailTgt += r.mtdTarget || 0;
+      grp.retailAch += r.mtdSales || 0;
+    }
+  }
+
+  for (const r of bookingRows) {
+    if (!r.dsr) continue;
+    const div = brandDivMap[(r.brand || '').toUpperCase()] || '';
+    const mapped = mapHistoricalDsrName(r.dsr, div) || r.dsr;
+    const tk = dsrToTso[mapped] || dsrToTso[r.dsr];
+    if (!tk || !tsePlanMap[tk]) continue;
+    const grp = tsePlanMap[tk];
+    grp.booking += r.ctn || 0;
+    if (classifyDsr(mapped, r.channel) === 'WS') {
+      grp.wsBok += r.ctn || 0;
+    } else {
+      grp.retailBok += r.ctn || 0;
+    }
+  }
+
+  const tsePlanRows = Object.values(tsePlanMap).map((g) => {
+    const achPct = g.tgt > 0 ? g.ach / g.tgt : 0;
+    const retailRpd = Math.max(0, (g.retailTgt - g.retailAch) / remainingDays);
+    const wsRpd = Math.max(0, (g.wsTgt - g.wsAch) / remainingDays);
+    const rpd = retailRpd + wsRpd;
+    const retailPlan = retailRpd * 1.05;
+    const wsPlan = wsRpd * 1.05;
+    const todayPlan = rpd * 1.05;
+    return { ...g, achPct, rpd, todayPlan, retailPlan, wsPlan };
+  });
+
+  const tsePlanTotals = tsePlanRows.reduce(
+    (acc, r) => {
+      acc.dsrCount += r.dsrCount;
+      acc.tgt += r.tgt;
+      acc.ach += r.ach;
+      acc.booking += r.booking;
+      acc.retailBok += r.retailBok;
+      acc.wsBok += r.wsBok;
+      acc.rpd += r.rpd;
+      acc.todayPlan += r.todayPlan;
+      acc.retailPlan += r.retailPlan;
+      acc.wsPlan += r.wsPlan;
+      return acc;
+    },
+    { dsrCount: 0, tgt: 0, ach: 0, booking: 0, retailBok: 0, wsBok: 0, rpd: 0, todayPlan: 0, retailPlan: 0, wsPlan: 0 }
+  );
+  tsePlanTotals.achPct = tsePlanTotals.tgt > 0 ? tsePlanTotals.ach / tsePlanTotals.tgt : 0;
+
+  if ($('tpTsePlanBody')) {
+    $('tpTsePlanBody').innerHTML = tsePlanRows.length === 0
+      ? '<tr><td colspan="9" class="left">Brand Tracker Target data upload karein.</td></tr>'
+      : tsePlanRows.map((r) => `
+        <tr>
+          <td class="left brand-cell">${r.label}</td>
+          <td>${r.dsrCount}</td>
+          <td>${fmtInt(r.tgt)}</td>
+          <td>${fmtInt(r.ach)}</td>
+          <td><span class="pct-badge ${pctClass(r.achPct)}">${fmtPct(r.achPct, 0)}</span></td>
+          <td>${fmtInt(r.rpd)}</td>
+          <td><strong>${fmtInt(r.todayPlan)}</strong></td>
+          <td>${fmtInt(r.retailPlan)}</td>
+          <td>${fmtInt(r.wsPlan)}</td>
+        </tr>
+      `).join('');
+  }
+  if ($('tpTsePlanFoot')) {
+    $('tpTsePlanFoot').innerHTML = tsePlanRows.length <= 1 ? '' : `
+      <tr class="grand-total-row">
+        <td class="left">TOTAL DIST (TSM: DANISH RAEES)</td>
+        <td>${tsePlanTotals.dsrCount}</td>
+        <td>${fmtInt(tsePlanTotals.tgt)}</td>
+        <td>${fmtInt(tsePlanTotals.ach)}</td>
+        <td>${fmtPct(tsePlanTotals.achPct, 0)}</td>
+        <td>${fmtInt(tsePlanTotals.rpd)}</td>
+        <td>${fmtInt(tsePlanTotals.todayPlan)}</td>
+        <td>${fmtInt(tsePlanTotals.retailPlan)}</td>
+        <td>${fmtInt(tsePlanTotals.wsPlan)}</td>
+      </tr>
+    `;
+  }
+
+  const catBadge = (cat) => {
+    if (cat === 'WS') return '<span class="pct-badge pct-amber">WS</span>';
+    if (cat === 'SEGREGATION') return '<span class="pct-badge pct-green">SEGREGATION (RETAIL)</span>';
+    return '<span class="pct-badge pct-neutral">RETAIL (MERGE)</span>';
+  };
+
+  const ordered = [...mergeRows, ...segRows, ...wsRows].sort((a, b) => {
+    const order = { RETAIL: 1, SEGREGATION: 2, WS: 3 };
+    return (order[a.category] - order[b.category]) || (b.ctn - a.ctn);
+  });
+
+  $('todayPlanBody').innerHTML = ordered.length === 0
+    ? '<tr><td colspan="4" class="left">Today Booking (MF DSR Wise SKU) upload ya sync karein.</td></tr>'
+    : ordered.map((r) => `
+      <tr>
+        <td class="left brand-cell">${r.dsr}</td>
+        <td class="left">${catBadge(r.category)}</td>
+        <td><strong>${fmt(r.ctn, 2)}</strong></td>
+        <td>${fmtInt(r.bills)}</td>
+      </tr>
+    `).join('');
+
+  $('todayPlanFoot').innerHTML = ordered.length === 0 ? '' : `
+    <tr class="grand-total-row">
+      <td class="left">TOTAL DIST BOOKING (${ordered.length} DSRs)</td>
+      <td class="left">Retail: ${retailDsrCount} | WS: ${wsDsrCount} | Seg: ${segDsrCount}</td>
+      <td>${fmt(totalBooking, 2)}</td>
+      <td>${fmtInt(totalBills)}</td>
+    </tr>
+  `;
+
+  if ($('todayPlanCatMsgPreview')) {
+    $('todayPlanCatMsgPreview').value = buildCategoryAskingMessage(catTotals, tsoFilter);
+  }
+  if ($('todayPlanMsgPreview')) {
+    $('todayPlanMsgPreview').value = buildTodayPlanMessage({
+      retailDsrCount,
+      retailBooking,
+      wsDsrCount,
+      wsBooking,
+      segDsrCount,
+      segBooking,
+      totalBooking
+    }, tsoFilter);
+  }
+  if ($('todayPlanSamplingMsgPreview')) {
+    $('todayPlanSamplingMsgPreview').value = buildSamplingSmsMessage({
+      brand: samplingBrand,
+      sku: samplingSku,
+      dsrCount: samplingDsrSet.size,
+      ctn: samplingCtn,
+      bills: samplingBills
+    }, tsoFilter);
+  }
+  if ($('todayPlanTsePlanMsgPreview')) {
+    $('todayPlanTsePlanMsgPreview').value = buildTsePlanSmsMessage(tsePlanRows, tsePlanTotals);
+  }
+  if ($('todayPlanTseOnlyPlanMsgPreview')) {
+    $('todayPlanTseOnlyPlanMsgPreview').value = buildTseOnlyPlanSmsMessage(tsePlanRows, tsePlanTotals);
+  }
+}
+
+function renderMappingTab() {
+  const container = $('mappingContainer');
+  const allDsrs = getAllKnownDSRs();
+  const dsrToTso = getDsrToTsoMap();
+  const tsoNames = Object.keys(state.tsoMapping);
+  const unmapped = allDsrs.filter((d) => !dsrToTso[d]);
+  const groups = [...tsoNames.map((tso) => ({ title: tso, dsrs: state.tsoMapping[tso] || [] })), { title: 'Unmapped DSRs', dsrs: unmapped }];
+
+  container.innerHTML = groups.map((g) => `
+    <div class="tso-card">
+      <div class="tso-card-header"><h3>${g.title} (${g.dsrs.length})</h3></div>
+      <div class="dsr-chip-list">
+        ${g.dsrs.length === 0 ? '<div class="subtitle">No DSRs assigned</div>' : g.dsrs.map((d) => `
+          <div class="dsr-row-item">
+            <span>${d}</span>
+            <select data-dsr="${d.replace(/"/g, '&quot;')}">
+              <option value="">-- Unmapped --</option>
+              ${tsoNames.map((t) => `<option value="${t}" ${t === (dsrToTso[d] || '') ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `).join('');
+
+  container.querySelectorAll('select').forEach((sel) => {
+    sel.addEventListener('change', (e) => {
+      const dsr = e.target.dataset.dsr;
+      const newTso = e.target.value;
+      for (const t of Object.keys(state.tsoMapping)) state.tsoMapping[t] = state.tsoMapping[t].filter((x) => x !== dsr);
+      if (newTso && state.tsoMapping[newTso]) state.tsoMapping[newTso].push(dsr);
+      renderMappingTab(); populateDropdowns(); renderBrandTracker(); renderDsrLeaderboard();
+    });
+  });
+}
+
+function renderPortalsTab() {
+  if (!state.portals) return;
+  const wfEl = $('watchFolderPathText');
+  if (wfEl) {
+    const wf = (state.portals.watchFolder || '').trim();
+    wfEl.textContent = wf
+      ? `Watching: ${wf} (Latest file auto-update ON)`
+      : 'Koi folder select nahi hai — Destination Folder select karein (e.g. Downloads)';
+  }
+  const counts = state.bookingData?.counts || {};
+  const lastSync = state.portals.lastReportSync || {};
+
+  const cards = [
+    { key: 'target', title: 'Target VS Achievement (DSS)', rows: counts.targetRows || 0, ts: lastSync.target },
+    { key: 'booking', title: 'MF DSR Wise SKU wise (S&D Pro)', rows: counts.bookingRows || 0, ts: lastSync.booking },
+    { key: 'productivity', title: 'DSR Wise Brand Wise Productivity (DSS)', rows: counts.prodRows || 0, ts: lastSync.productivity },
+    { key: 'salesDump', title: 'Sales Dump (DSS)', rows: counts.salesDumpRows || 0, ts: lastSync.salesDump },
+    { key: 'lmSalesDump', title: 'LM Sales Dump (DSS)', rows: counts.lmSalesDumpRows || 0, ts: lastSync.lmSalesDump },
+    { key: 'orderExe', title: 'Order Booking Vs Exe (S&D Pro)', rows: counts.orderExeRows || 0, ts: lastSync.orderExe },
+    { key: 'outlet', title: 'MF Outlet List Detail (Manual)', rows: counts.outletRows || 0, ts: lastSync.outlet },
+    { key: 'stockData', title: 'MF SKU And Div Wise Stock Current Balance', rows: counts.stockDataRows || 0, ts: lastSync.stockData },
+    { key: 'stockDispatch', title: 'TODAY_DISPATCH (Date File)', rows: counts.stockDispatchRows || 0, ts: lastSync.stockDispatch }
+  ];
+
+  $('reportStatusBar').innerHTML = cards.map((c) => {
+    const lastText = c.ts ? new Date(c.ts).toLocaleString() : 'Not Synced';
+    return `
+      <div class="report-tab-card">
+        <div class="report-card-header">
+          <div class="slot-title">${c.title}</div>
+          <button type="button" class="btn btn-secondary btn-xs report-upload-btn" data-report-key="${c.key}" title="Manual Upload Excel">Manual Upload</button>
+        </div>
+        <div class="slot-meta">${c.rows.toLocaleString()} rows &nbsp;|&nbsp; Last Fetch: ${lastText}</div>
+      </div>
+    `;
+  }).join('');
+
+  $('reportStatusBar').querySelectorAll('.report-upload-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await window.api.importExcelManual({ forceTarget: btn.dataset.reportKey });
+      if (res && !res.canceled) applyFetchedData(res);
+    });
+  });
+
+  $('sndUrl').value = state.portals.snd?.url || '';
+  $('sndDistributorId').value = state.portals.snd?.distributorId || '';
+  $('sndUserId').value = state.portals.snd?.userId || '';
+  $('sndPassword').value = state.portals.snd?.password || '';
+
+  $('dssUrl').value = state.portals.dss?.url || '';
+  $('dssUserId').value = state.portals.dss?.userId || '';
+  $('dssPassword').value = state.portals.dss?.password || '';
+}
+
+function readPortalInputsIntoState() {
+  state.portals.snd.url = $('sndUrl').value.trim();
+  state.portals.snd.distributorId = $('sndDistributorId').value.trim();
+  state.portals.snd.userId = $('sndUserId').value.trim();
+  state.portals.snd.password = $('sndPassword').value;
+
+  state.portals.dss.url = $('dssUrl').value.trim();
+  state.portals.dss.userId = $('dssUserId').value.trim();
+  state.portals.dss.password = $('dssPassword').value;
+}
+
+async function saveAndOpenPortal(portalKey) {
+  readPortalInputsIntoState();
+  const saved = await window.api.savePortalsConfig(state.portals);
+  if (saved.ok && saved.portals) state.portals = saved.portals;
+  await window.api.openPortalWindow({ portalKey });
+}
+
+function applyFetchedData(res) {
+  if (!res || !res.ok) {
+    const errMsg = res?.error || 'Report fetch failed';
+    pushNotification('error', 'Report / Watch Error', errMsg);
+    showToast(errMsg);
+    return;
+  }
+  const rowCnt = Number(res.rowCount || 0);
+  const rName = res.reportName || res.reportKey || 'Report';
+  pushNotification('success', `${rName} Updated`, `${rowCnt.toLocaleString()} rows${res.originalName ? ' • ' + res.originalName : ''}`);
+  state.bookingData = res.bookingData;
+  if (res.reportKey === 'salesDump' && !$('dsrFromDate')?.value) state.dsrDateInitialized = false;
+  if (res.portals) state.portals = res.portals;
+  if ($('fileBadge') && state.bookingData) $('fileBadge').textContent = state.bookingData.fileName;
+  populateDropdowns();
+  renderDashboard();
+  renderBrandTracker();
+  renderDsrLeaderboard();
+  renderZeroPurchaseReport();
+  renderKpiReport();
+  renderTodayPlan();
+  renderStockReport();
+  renderSkuDetails();
+  scheduleFirebasePush('Report Update');
+  renderPortalsTab();
+  const msg = `Data Updated: ${rName} (${rowCnt.toLocaleString()} rows) — ${new Date().toLocaleTimeString()}`;
+  const banner = $('dataUpdateBanner');
+  if (banner) {
+    $('dataUpdateBannerText').textContent = '✅ ' + msg;
+    banner.classList.remove('hidden');
+    banner.style.display = 'flex';
+    if (window.__updateBannerTimer) clearTimeout(window.__updateBannerTimer);
+    window.__updateBannerTimer = setTimeout(() => {
+      banner.classList.add('hidden');
+      banner.style.display = 'none';
+    }, 10000);
+  }
+  showToast(msg);
+  promptNewBrandDivisions();
+}
+
+function initIpcListeners() {
+  initNotificationBell();
+  window.api.onPortalReportFetched((res) => {
+    applyFetchedData(res);
+  });
+}
+
+
+const PORTALS_PIN_STORAGE_KEY = 'mayfair_portals_pin_v1';
+let portalsUnlocked = false;
+function getPortalsPin() {
+  return localStorage.getItem(PORTALS_PIN_STORAGE_KEY) || '3269';
+}
+
+function initEvents() {
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.tab === 'autosync' && !portalsUnlocked) {
+        if ($('portalsPinError')) $('portalsPinError').style.display = 'none';
+        if ($('portalsPinInput')) $('portalsPinInput').value = '';
+        $('portalsLockModal')?.classList.remove('hidden');
+        setTimeout(() => $('portalsPinInput')?.focus(), 50);
+        return;
+      }
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+      btn.classList.add('active');
+      $(`tab-${btn.dataset.tab}`).classList.add('active');
+      if (btn.dataset.tab === 'dashboard') renderDashboard();
+      if (btn.dataset.tab === 'dsr') renderDsrLeaderboard();
+      if (btn.dataset.tab === 'zeropurchase') renderZeroPurchaseReport();
+      if (btn.dataset.tab === 'kpi') renderKpiReport();
+      if (btn.dataset.tab === 'todayplan') renderTodayPlan();
+      if (btn.dataset.tab === 'stockreport') renderStockReport();
+      if (btn.dataset.tab === 'skus') renderSkuDetails();
+      if (btn.dataset.tab === 'mapping') renderMappingTab();
+      if (btn.dataset.tab === 'autosync') renderPortalsTab();
+    });
+  });
+
+  $('dashTsoFilter')?.addEventListener('change', renderDashboard);
+  $('btnDashChartMtd')?.addEventListener('click', () => {
+    state.dashChartMode = 'mtd';
+    $('btnDashChartMtd').classList.add('active');
+    $('btnDashChartActual').classList.remove('active');
+    renderDashboard();
+  });
+  $('btnDashChartActual')?.addEventListener('click', () => {
+    state.dashChartMode = 'actual';
+    $('btnDashChartActual').classList.add('active');
+    $('btnDashChartMtd').classList.remove('active');
+    renderDashboard();
+  });
+
+  const dashCanvas = $('dashDsrChart');
+  const dashTooltip = $('dashChartTooltip');
+  if (dashCanvas && dashTooltip) {
+    dashCanvas.addEventListener('mousemove', (e) => {
+      const rect = dashCanvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const hit = (state.dashChartBars || []).find((b) => mx >= b.x1 && mx <= b.x2);
+      if (!hit) {
+        dashTooltip.classList.add('hidden');
+        return;
+      }
+      const d = hit.data;
+      const diff = d.cmVal - d.lmVal;
+      const gPct = d.lmVal > 0 ? (diff / d.lmVal) * 100 : 0;
+      const modeLbl = state.dashChartMode === 'actual' ? 'CM Achiv' : 'CM MTD';
+      dashTooltip.innerHTML = `
+        <strong>${d.shortName}</strong><br/>
+        ${modeLbl}: <b>${fmtInt(d.cmVal)} CTN</b><br/>
+        LM Sales: <b>${fmtInt(d.lmVal)} CTN</b><br/>
+        Growth: <b style="color:${diff >= 0 ? '#34d399' : '#f87171'}">${diff >= 0 ? '+' : ''}${fmtInt(diff)} (${gPct.toFixed(1)}%)</b>
+      `;
+      dashTooltip.style.left = `${Math.min(rect.width - 170, Math.max(8, mx + 10))}px`;
+      dashTooltip.style.top = `${Math.max(8, e.clientY - rect.top - 55)}px`;
+      dashTooltip.classList.remove('hidden');
+    });
+    dashCanvas.addEventListener('mouseleave', () => dashTooltip.classList.add('hidden'));
+  }
+
+  window.addEventListener('resize', () => {
+    if ($('tab-dashboard')?.classList.contains('active')) renderDashboard();
+  });
+
+  $('btnThemeToggle').addEventListener('click', () => {
+    const curr = document.documentElement.getAttribute('data-theme') || 'dark';
+    applyTheme(curr === 'dark' ? 'light' : 'dark');
+    renderDashboard();
+  });
+
+  $('inputWorkingDays').addEventListener('input', (e) => {
+    state.settings.workingDays = Math.max(1, Number(e.target.value) || 27);
+    window.api.saveSettings(state.settings);
+    scheduleFirebasePush('Settings');
+    renderBrandTracker();
+    renderDsrLeaderboard();
+    renderTodayPlan();
+  });
+
+  $('inputDayPassed').addEventListener('input', (e) => {
+    state.settings.dayPassed = Math.max(0, Number(e.target.value) || 0);
+    window.api.saveSettings(state.settings);
+    scheduleFirebasePush('Settings');
+    renderBrandTracker();
+    renderDsrLeaderboard();
+    renderTodayPlan();
+  });
+
+  $('dsrTotalDays').addEventListener('input', (e) => {
+    state.settings.workingDays = Math.max(1, Number(e.target.value) || 27);
+    $('inputWorkingDays').value = state.settings.workingDays;
+    window.api.saveSettings(state.settings);
+    scheduleFirebasePush('Settings');
+    renderBrandTracker();
+    renderDsrLeaderboard();
+    renderTodayPlan();
+  });
+
+  $('dsrDaysPassed').addEventListener('input', (e) => {
+    state.settings.dayPassed = Math.max(0, Number(e.target.value) || 0);
+    $('inputDayPassed').value = state.settings.dayPassed;
+    window.api.saveSettings(state.settings);
+    scheduleFirebasePush('Settings');
+    renderBrandTracker();
+    renderDsrLeaderboard();
+    renderTodayPlan();
+  });
+
+  $('dsrFromDate').addEventListener('change', renderDsrLeaderboard);
+  $('dsrToDate').addEventListener('change', renderDsrLeaderboard);
+
+  $('btnDsrViewSummary').addEventListener('click', () => {
+    state.dsrView = 'summary';
+    $('btnDsrViewSummary').classList.add('active');
+    $('btnDsrViewDivision').classList.remove('active');
+    renderDsrLeaderboard();
+  });
+
+  $('btnDsrViewDivision').addEventListener('click', () => {
+    state.dsrView = 'division';
+    $('btnDsrViewDivision').classList.add('active');
+    $('btnDsrViewSummary').classList.remove('active');
+    renderDsrLeaderboard();
+  });
+
+
+  const setZeroBtnState = (activeId) => {
+    ['btnZeroShowAll', 'btnZeroShowZeroOnly', 'btnZeroShowPurchased'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.classList.remove('btn-primary', 'btn-secondary');
+      el.classList.add(id === activeId ? 'btn-primary' : 'btn-secondary');
+    });
+  };
+  $('btnZeroShowAll')?.addEventListener('click', () => { state.zeroFilter = 'all'; setZeroBtnState('btnZeroShowAll'); renderZeroPurchaseReport(); });
+  $('btnZeroShowZeroOnly')?.addEventListener('click', () => { state.zeroFilter = 'zero'; setZeroBtnState('btnZeroShowZeroOnly'); renderZeroPurchaseReport(); });
+  $('btnZeroShowPurchased')?.addEventListener('click', () => { state.zeroFilter = 'purchased'; setZeroBtnState('btnZeroShowPurchased'); renderZeroPurchaseReport(); });
+  const setZeroViewBtn = (activeId) => {
+    ['btnZeroViewOverall', 'btnZeroViewBrand'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.classList.remove('btn-primary', 'btn-secondary');
+      el.classList.add(id === activeId ? 'btn-primary' : 'btn-secondary');
+    });
+  };
+  $('btnZeroViewOverall')?.addEventListener('click', () => {
+    state.zeroView = 'overall';
+    setZeroViewBtn('btnZeroViewOverall');
+    renderZeroPurchaseReport();
+  });
+  $('btnZeroViewBrand')?.addEventListener('click', () => {
+    state.zeroView = 'brand';
+    setZeroViewBtn('btnZeroViewBrand');
+    renderZeroPurchaseReport();
+  });
+
+  $('zeroDsrFilter')?.addEventListener('change', renderZeroPurchaseReport);
+  $('zeroBrandFilter')?.addEventListener('change', renderZeroPurchaseReport);
+  $('zeroSectionFilter')?.addEventListener('change', renderZeroPurchaseReport);
+  $('zeroSortFilter')?.addEventListener('change', (e) => {
+    state.zeroSort = e.target.value || 'default';
+    renderZeroPurchaseReport();
+  });
+  $('zeroSearchInput')?.addEventListener('input', renderZeroPurchaseReport);
+  $('btnZeroUploadOutlet')?.addEventListener('click', async () => {
+    const res = await window.api.importExcelManual();
+    if (res && !res.canceled) applyFetchedData(res);
+  });
+
+  $('btnUploadOutletList').addEventListener('click', async () => {
+    const res = await window.api.importExcelManual();
+    if (res && !res.canceled) applyFetchedData(res);
+  });
+
+  $('selectTSO').addEventListener('change', (e) => {
+    state.selectedTSO = e.target.value; state.selectedDSR = 'ALL DSR';
+    refreshDsrDropdown(); renderBrandTracker();
+  });
+  $('selectDSR').addEventListener('change', (e) => { state.selectedDSR = e.target.value; renderBrandTracker(); });
+  $('inputSearchBrand').addEventListener('input', (e) => { state.searchBrand = e.target.value; renderBrandTracker(); });
+
+  document.querySelectorAll('#brandTable thead th[data-sort]').forEach((th) => {
+    th.addEventListener('click', () => {
+      const col = th.dataset.sort;
+      if (state.sortCol === col) state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+      else { state.sortCol = col; state.sortDir = col === 'brand' ? 'asc' : 'desc'; }
+      renderBrandTracker();
+    });
+  });
+
+  $('btnCloseModal').addEventListener('click', () => $('brandModal').classList.add('hidden'));
+  $('modalBackdrop').addEventListener('click', () => $('brandModal').classList.add('hidden'));
+
+  const dismissNewBrandModal = () => {
+    const listEl = $('newBrandDivList');
+    if (listEl) {
+      listEl.querySelectorAll('.new-brand-row').forEach((row) => {
+        const b = (row.dataset.brand || '').trim().toUpperCase();
+        if (b) dismissedNewBrands.add(b);
+      });
+    }
+    $('newBrandDivModal')?.classList.add('hidden');
+  };
+  $('btnCloseNewBrandModal')?.addEventListener('click', dismissNewBrandModal);
+  $('newBrandDivBackdrop')?.addEventListener('click', dismissNewBrandModal);
+  // Stock Report Action Bar & Modals
+  const handleStockImport = async (kind) => {
+    if (!window.api?.importStockExcel) return;
+    const res = await window.api.importStockExcel(kind);
+    if (res && !res.canceled) {
+      if (res.ok) {
+        state.bookingData = res.bookingData;
+        renderStockReport();
+        scheduleFirebasePush('Stock Excel Import');
+        pushNotification('success', `${res.reportName || 'Stock Report'} Updated`, `${Number(res.rowCount || 0).toLocaleString()} rows`);
+        showToast(`${res.reportName} upload ho gaya!`);
+      } else {
+        const errMsg = res.error || 'Stock file upload failed';
+        pushNotification('error', 'Stock Upload Error', errMsg);
+        showToast(errMsg);
+      }
+    }
+  };
+  $('btnUploadStockData')?.addEventListener('click', () => handleStockImport('stockData'));
+  $('btnUploadStockDispatch')?.addEventListener('click', () => handleStockImport('dispatch'));
+  $('btnUploadStockBoth')?.addEventListener('click', () => handleStockImport('both'));
+  $('btnStockUpdateReport')?.addEventListener('click', () => {
+    renderStockReport();
+    showToast('STOCK_Report update ho gaya!');
+  });
+  $('btnStockMappingManager')?.addEventListener('click', () => openStockMappingModal(''));
+  $('btnStockBrandOrder')?.addEventListener('click', openStockBrandOrderModal);
+  $('btnStockHideForm')?.addEventListener('click', openStockHideModal);
+  $('btnStockHideCols')?.addEventListener('click', () => {
+    localStorage.setItem(STOCK_EFG_STORAGE_KEY, '1');
+    renderStockReport();
+  });
+  $('btnStockUnhideCols')?.addEventListener('click', () => {
+    localStorage.setItem(STOCK_EFG_STORAGE_KEY, '0');
+    renderStockReport();
+  });
+
+  $('btnCloseStockMappingModal')?.addEventListener('click', () => $('stockMappingModal')?.classList.add('hidden'));
+  $('stockMappingBackdrop')?.addEventListener('click', () => $('stockMappingModal')?.classList.add('hidden'));
+  $('btnSaveStockMapEntry')?.addEventListener('click', () => {
+    const sku = ($('srMapSkuInput')?.value || '').trim();
+    const mat = ($('srMapMatInput')?.value || '').trim();
+    if (!sku || !mat) {
+      showToast('SKU Code aur Material Code dono darj karein!');
+      return;
+    }
+    const cur = loadStockCustomMapping();
+    cur[mat] = sku;
+    saveStockCustomMapping(cur);
+    openStockMappingModal('');
+    renderStockReport();
+    showToast(`Mapping saved: ${sku} <-> ${mat}`);
+  });
+
+  $('btnCloseStockBrandOrderModal')?.addEventListener('click', () => $('stockBrandOrderModal')?.classList.add('hidden'));
+  $('stockBrandOrderBackdrop')?.addEventListener('click', () => $('stockBrandOrderModal')?.classList.add('hidden'));
+  $('btnClearStockBrandOrder')?.addEventListener('click', () => {
+    saveStockBrandOrder({});
+    $('stockBrandOrderModal')?.classList.add('hidden');
+    renderStockReport();
+    showToast('Brand order default par reset ho gaya!');
+  });
+  $('btnSaveStockBrandOrder')?.addEventListener('click', () => {
+    const ord = {};
+    $('srBrandOrderList')?.querySelectorAll('.sr-brand-ord-row').forEach((row) => {
+      const b = (row.dataset.brand || '').trim().toUpperCase();
+      const val = row.querySelector('.sr-brand-ord-inp')?.value?.trim();
+      if (b && val !== '' && !Number.isNaN(Number(val))) {
+        ord[b] = Number(val);
+      }
+    });
+    saveStockBrandOrder(ord);
+    $('stockBrandOrderModal')?.classList.add('hidden');
+    renderStockReport();
+    showToast('Brand Order save aur update ho gaya!');
+  });
+
+  $('btnCloseStockHideModal')?.addEventListener('click', () => $('stockHideModal')?.classList.add('hidden'));
+  $('stockHideBackdrop')?.addEventListener('click', () => $('stockHideModal')?.classList.add('hidden'));
+  $('btnStockUnhideAll')?.addEventListener('click', () => {
+    $('srHideCheckList')?.querySelectorAll('.sr-hide-chk').forEach((chk) => { chk.checked = false; });
+  });
+  $('btnSaveStockHide')?.addEventListener('click', () => {
+    const hidden = loadStockHiddenKeys();
+    $('srHideCheckList')?.querySelectorAll('.sr-hide-chk').forEach((chk) => {
+      const k = chk.dataset.key;
+      if (!k) return;
+      if (chk.checked) hidden.add(k);
+      else hidden.delete(k);
+    });
+    saveStockHiddenKeys(hidden);
+    $('stockHideModal')?.classList.add('hidden');
+    renderStockReport();
+    showToast('Hidden SKUs save aur apply ho gaye!');
+  });
+
+  $('btnSaveNewBrandDivs')?.addEventListener('click', () => {
+    const listEl = $('newBrandDivList');
+    const custom = loadCustomBrandDivisions();
+    let count = 0;
+    if (listEl) {
+      listEl.querySelectorAll('.new-brand-row').forEach((row) => {
+        const b = (row.dataset.brand || '').trim().toUpperCase();
+        const div = (row.dataset.selected || 'CONFECTIONERY').trim().toUpperCase();
+        if (b) {
+          custom[b] = div;
+          count++;
+        }
+      });
+    }
+    saveCustomBrandDivisions(custom);
+    $('newBrandDivModal')?.classList.add('hidden');
+    if (count > 0) {
+      renderDashboard();
+      renderBrandTracker();
+      renderDsrLeaderboard();
+      renderTodayPlan();
+      renderSkuDetails();
+      showToast(`${count} naye brand ki division save ho gayi!`);
+    }
+  });
+  $('dsrTabTsoFilter').addEventListener('change', renderDsrLeaderboard);
+  $('btnSkuViewRaw')?.addEventListener('click', () => {
+    state.skuView = 'raw';
+    $('btnSkuViewRaw').classList.remove('btn-secondary');
+    $('btnSkuViewRaw').classList.add('btn-primary');
+    $('btnSkuViewDivision').classList.remove('btn-primary');
+    $('btnSkuViewDivision').classList.add('btn-secondary');
+    renderSkuDetails();
+  });
+  $('btnSkuViewDivision')?.addEventListener('click', () => {
+    state.skuView = 'division';
+    $('btnSkuViewDivision').classList.remove('btn-secondary');
+    $('btnSkuViewDivision').classList.add('btn-primary');
+    $('btnSkuViewRaw').classList.remove('btn-primary');
+    $('btnSkuViewRaw').classList.add('btn-secondary');
+    renderSkuDetails();
+  });
+  $('skuDatasetSelect').addEventListener('change', renderSkuDetails);
+  $('skuBrandFilter').addEventListener('change', renderSkuDetails);
+  $('skuSearchInput').addEventListener('input', renderSkuDetails);
+
+  $('btnAddTso').addEventListener('click', () => {
+    const name = prompt('Enter new TSO Name:');
+    if (name && name.trim()) {
+      const upper = name.trim().toUpperCase();
+      if (!state.tsoMapping[upper]) state.tsoMapping[upper] = [];
+      renderMappingTab(); populateDropdowns();
+    }
+  });
+  $('btnSaveMapping').addEventListener('click', async () => { await window.api.saveTsoMapping(state.tsoMapping); scheduleFirebasePush('TSO Mapping'); showToast('TSO Mapping Saved!'); });
+  $('btnResetMapping').addEventListener('click', async () => {
+    const res = await window.api.resetTsoMapping();
+    state.tsoMapping = res.tsoMapping;
+    renderMappingTab(); populateDropdowns(); renderBrandTracker(); renderDsrLeaderboard();
+    scheduleFirebasePush('TSO Mapping Reset');
+    showToast('Default TSO Mapping Restored');
+  });
+
+  $('btnTopOpenSnd').addEventListener('click', () => saveAndOpenPortal('snd'));
+  $('btnTopOpenDss').addEventListener('click', () => saveAndOpenPortal('dss'));
+
+  $('btnSaveSnd').addEventListener('click', async () => {
+    readPortalInputsIntoState();
+    await window.api.savePortalsConfig(state.portals);
+    showToast('S&D Pro Credentials Saved!');
+  });
+  $('btnSaveDss').addEventListener('click', async () => {
+    readPortalInputsIntoState();
+    await window.api.savePortalsConfig(state.portals);
+    showToast('DSS Credentials Saved!');
+  });
+
+  $('btnOpenSndPortal').addEventListener('click', () => saveAndOpenPortal('snd'));
+  $('btnOpenSndCard').addEventListener('click', () => saveAndOpenPortal('snd'));
+  $('btnOpenDssPortal').addEventListener('click', () => saveAndOpenPortal('dss'));
+  $('btnOpenDssCard').addEventListener('click', () => saveAndOpenPortal('dss'));
+  $('btnOpenDssLm')?.addEventListener('click', () => saveAndOpenPortal('dss_lm'));
+  $('btnOpenDssLmCard')?.addEventListener('click', () => saveAndOpenPortal('dss_lm'));
+  $('btnUploadLmDump')?.addEventListener('click', async () => {
+    const res = await window.api.importExcelManual({ forceTarget: 'lmSalesDump' });
+    if (res && !res.canceled) applyFetchedData(res);
+  });
+
+  initUniversalCopyTableButtons();
+  $('btnZeroCopyShops')?.addEventListener('click', async () => {
+    const list = state.lastZeroFilteredShops || [];
+    if (list.length === 0) {
+      showToast('Copy karne ke liye koi shop data nahi hai.');
+      return;
+    }
+    const header = ['POP CODE', 'POP NAME', 'DSR NAME', 'SECTION', 'PURCHASE STATUS', 'ACTIVE BRANDS'].join('\t');
+    const lines = list.map((s) => [s.rawCode, s.popName, s.dsrName, s.section, s.status, s.activeBrands].join('\t'));
+    const tsv = [header, ...lines].join('\n');
+    try {
+      await navigator.clipboard.writeText(tsv);
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = tsv;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    const btn = $('btnZeroCopyShops');
+    if (btn) {
+      const prev = btn.textContent;
+      btn.textContent = `Copied (${list.length})`;
+      setTimeout(() => { btn.textContent = prev; }, 2000);
+    }
+    showToast(`${list.length.toLocaleString()} shops clipboard par copy ho gayi hain!`);
+  });
+
+  const setKpiPeriodBtn = (activeId) => {
+    ['btnKpiPeriodCm', 'btnKpiPeriodLm'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.classList.remove('btn-primary', 'btn-secondary');
+      el.classList.add(id === activeId ? 'btn-primary' : 'btn-secondary');
+    });
+  };
+  $('btnKpiPeriodCm')?.addEventListener('click', () => {
+    state.kpiPeriod = 'cm';
+    setKpiPeriodBtn('btnKpiPeriodCm');
+    renderKpiReport();
+  });
+  $('btnKpiPeriodLm')?.addEventListener('click', () => {
+    state.kpiPeriod = 'lm';
+    setKpiPeriodBtn('btnKpiPeriodLm');
+    renderKpiReport();
+  });
+
+  $('kpiDivisionFilter')?.addEventListener('change', renderKpiReport);
+  $('kpiBrandFilter')?.addEventListener('change', renderKpiReport);
+  $('kpiSkuFilter')?.addEventListener('change', renderKpiReport);
+  $('kpiTsoFilter')?.addEventListener('change', renderKpiReport);
+  $('kpiSearchInput')?.addEventListener('input', renderKpiReport);
+
+  $('todayPlanDistInput')?.addEventListener('input', (e) => {
+    localStorage.setItem('mayfair_today_plan_dist', e.target.value);
+    renderTodayPlan();
+  });
+  $('todayPlanDateInput')?.addEventListener('input', (e) => {
+    e.target.dataset.userEdited = '1';
+    renderTodayPlan();
+  });
+  const copyTextToClipboard = async (el, label) => {
+    const txt = el?.value || '';
+    if (!txt) return;
+    try {
+      await navigator.clipboard.writeText(txt);
+    } catch {
+      el.select();
+      document.execCommand('copy');
+    }
+    showToast(`${label} clipboard par copy ho gaya! (WhatsApp pe Ctrl+V karein)`);
+  };
+  $('todayPlanTsoFilter')?.addEventListener('change', renderTodayPlan);
+  $('todayPlanSamplingBrand')?.addEventListener('change', renderTodayPlan);
+  $('todayPlanSamplingSku')?.addEventListener('change', renderTodayPlan);
+  $('btnTodayPlanCopyCat')?.addEventListener('click', () => copyTextToClipboard($('todayPlanCatMsgPreview'), 'Category Asking vs Booking SMS'));
+  $('btnTodayPlanCopySide')?.addEventListener('click', () => copyTextToClipboard($('todayPlanMsgPreview'), 'Dist Summary SMS'));
+  $('btnTodayPlanCopySampling')?.addEventListener('click', () => copyTextToClipboard($('todayPlanSamplingMsgPreview'), 'Sampling Brand SMS'));
+  $('btnTodayPlanCopyTsePlan')?.addEventListener('click', () => copyTextToClipboard($('todayPlanTsePlanMsgPreview'), 'TSE / TSM Today Booking SMS'));
+  $('btnTodayPlanCopyTseOnlyPlan')?.addEventListener('click', () => copyTextToClipboard($('todayPlanTseOnlyPlanMsgPreview'), 'TSE / TSM Today Plan SMS'));
+  $('btnToggleTpBreakdown')?.addEventListener('click', () => {
+    const card = $('tpBreakdownCard');
+    const btn = $('btnToggleTpBreakdown');
+    if (!card || !btn) return;
+    const isHidden = card.style.display === 'none';
+    card.style.display = isHidden ? 'block' : 'none';
+    btn.textContent = isHidden ? 'Hide DSR Breakdown' : 'Show DSR Breakdown';
+  });
+
+  $('btnOpenTsoMapping')?.addEventListener('click', () => {
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+    $('tab-mapping')?.classList.add('active');
+    renderMappingTab();
+  });
+  $('btnBackToPortals')?.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+    document.querySelector('.tab-btn[data-tab="autosync"]')?.classList.add('active');
+    $('tab-autosync')?.classList.add('active');
+    renderPortalsTab();
+  });
+
+  $('btnImportManual').addEventListener('click', async () => {
+    const res = await window.api.importExcelManual();
+    if (res && !res.canceled) applyFetchedData(res);
+  });
+  $('btnSelectWatchFolder')?.addEventListener('click', async () => {
+    if (!window.api?.selectWatchFolder) return;
+    const res = await window.api.selectWatchFolder();
+    if (res?.canceled) return;
+    if (res?.portals) state.portals = res.portals;
+    renderPortalsTab();
+    if (res?.ok) {
+      const cnt = res.scanRes?.imported?.length || 0;
+      showToast(cnt > 0
+        ? `Folder watching ON! ${cnt} latest report(s) auto-update ho gayin.`
+        : `Folder watching ON: ${res.watchFolder}`);
+    }
+  });
+  $('btnScanWatchFolder')?.addEventListener('click', async () => {
+    if (!window.api?.scanWatchFolder) return;
+    const res = await window.api.scanWatchFolder();
+    if (res?.portals) state.portals = res.portals;
+    renderPortalsTab();
+    if (res?.ok) {
+      const cnt = res.imported?.length || 0;
+      showToast(cnt > 0 ? `${cnt} latest report(s) update ho gayin!` : 'Koi nayi matching report nahi mili.');
+    } else {
+      showToast(res?.error || 'Pehle Destination Folder select karein.');
+    }
+  });
+  $('btnClearWatchFolder')?.addEventListener('click', async () => {
+    if (!window.api?.clearWatchFolder) return;
+    const res = await window.api.clearWatchFolder();
+    if (res?.portals) state.portals = res.portals;
+    renderPortalsTab();
+    showToast('Folder watching band kar di gayi.');
+  });
+
+  const closeBannerBtn = $('btnCloseUpdateBanner');
+  if (closeBannerBtn) {
+    closeBannerBtn.addEventListener('click', () => {
+      const banner = $('dataUpdateBanner');
+      if (banner) { banner.classList.add('hidden'); banner.style.display = 'none'; }
+    });
+  }
+
+  document.querySelectorAll('.toggle-pwd-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const inp = $(btn.dataset.target);
+      if (!inp) return;
+      if (inp.type === 'password') { inp.type = 'text'; btn.textContent = 'Hide'; }
+      else { inp.type = 'password'; btn.textContent = 'Show'; }
+    });
+  });
+}
+
+async function bootstrap() {
+  initTheme();
+  const init = await window.api.getInitialState();
+  state.bookingData = init.bookingData;
+  state.tsoMapping = init.tsoMapping || {};
+  state.settings = init.settings || { workingDays: 27, dayPassed: 7 };
+  state.portals = init.portals;
+
+  $('inputWorkingDays').value = state.settings.workingDays;
+  $('inputDayPassed').value = state.settings.dayPassed;
+  if ($('fileBadge') && state.bookingData) $('fileBadge').textContent = state.bookingData.fileName;
+
+  initIpcListeners();
+  initEvents();
+
+  const tryUnlockPortals = () => {
+    const entered = String($('portalsPinInput')?.value || '').trim();
+    if (entered === getPortalsPin()) {
+      portalsUnlocked = true;
+      $('portalsLockModal')?.classList.add('hidden');
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+      document.querySelector('.tab-btn[data-tab="autosync"]')?.classList.add('active');
+      $('tab-autosync')?.classList.add('active');
+      renderPortalsTab();
+      showToast('🔓 Portals & Login unlocked!');
+    } else {
+      if ($('portalsPinError')) $('portalsPinError').style.display = 'block';
+    }
+  };
+  $('btnUnlockPortals')?.addEventListener('click', tryUnlockPortals);
+  $('portalsPinInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') tryUnlockPortals();
+  });
+  $('btnCancelPortalsLock')?.addEventListener('click', () => $('portalsLockModal')?.classList.add('hidden'));
+  $('portalsLockBackdrop')?.addEventListener('click', () => $('portalsLockModal')?.classList.add('hidden'));
+  $('btnLockPortalsNow')?.addEventListener('click', () => {
+    portalsUnlocked = false;
+    document.querySelector('.tab-btn[data-tab="dashboard"]')?.click();
+    showToast('🔒 Portals & Login lock ho gaya!');
+  });
+  $('btnChangePortalsPin')?.addEventListener('click', () => {
+    const newPin = prompt('Naya Password likhein (kam az kam 4 characters):', getPortalsPin());
+    if (newPin === null) return;
+    const clean = newPin.trim();
+    if (clean.length < 4) {
+      showToast('Password kam az kam 4 characters ka hona chahiye.');
+      return;
+    }
+    localStorage.setItem(PORTALS_PIN_STORAGE_KEY, clean);
+    scheduleFirebasePush('Portals Password');
+    showToast('🔑 Portals password update ho gaya!');
+  });
+
+
+  $('btnCopyKpiImage')?.addEventListener('click', async () => {
+    const table = $('kpiReportTable');
+    if (!table) return;
+    const grid = buildTableGrid(table);
+    const allRows = [];
+    for (let r = 0; r < grid.numRows; r++) allRows.push(r);
+    await copyTableRowListAsImage(table, allRows, 0, grid.numCols - 1, "KPI's Report HD Image copy ho gayi! (WhatsApp pe Ctrl+V karein)");
+  });
+
+  initPriceStructure();
+  initFirebaseSync();
+  initAutoSchedule();
+  populateDropdowns();
+  renderDashboard();
+  renderBrandTracker();
+  renderDsrLeaderboard();
+  renderZeroPurchaseReport();
+  renderKpiReport();
+  renderTodayPlan();
+  renderStockReport();
+  renderPortalsTab();
+  promptNewBrandDivisions();
+}
+
+bootstrap();
+
+
+// ==================== EXCEL GRID NAVIGATION & IMAGE COPY ====================
+const excelState = {
+  table: null,
+  grid: null,
+  anchor: null,
+  focus: null,
+  isDragging: false
+};
+
+function buildTableGrid(table) {
+  const rows = [];
+  const collect = (section) => {
+    if (!section) return;
+    for (const tr of section.rows) {
+      if (tr.offsetParent === null) continue;
+      rows.push(tr);
+    }
+  };
+  collect(table.tHead);
+  for (const tb of table.tBodies) collect(tb);
+  collect(table.tFoot);
+
+  const matrix = [];
+  const cells = [];
+  const elToCoord = new Map();
+
+  for (let r = 0; r < rows.length; r++) {
+    if (!matrix[r]) matrix[r] = [];
+    let c = 0;
+    for (const cell of rows[r].cells) {
+      if (getComputedStyle(cell).display === 'none') continue;
+      while (matrix[r][c]) c++;
+      const rs = Math.max(1, cell.rowSpan || 1);
+      const cs = Math.max(1, cell.colSpan || 1);
+      const info = { el: cell, r1: r, c1: c, r2: r + rs - 1, c2: c + cs - 1 };
+      cells.push(info);
+      elToCoord.set(cell, info);
+      for (let rr = r; rr <= info.r2; rr++) {
+        if (!matrix[rr]) matrix[rr] = [];
+        for (let cc = c; cc <= info.c2; cc++) {
+          matrix[rr][cc] = info;
+        }
+      }
+      c += cs;
+    }
+  }
+
+  const maxCols = matrix.reduce((m, row) => Math.max(m, row ? row.length : 0), 0);
+  return { matrix, cells, elToCoord, numRows: rows.length, numCols: maxCols };
+}
+
+function clearExcelSelectionVisuals() {
+  document.querySelectorAll('.excel-selected-cell, .excel-active-cell').forEach((el) => {
+    el.classList.remove('excel-selected-cell', 'excel-active-cell');
+  });
+}
+
+function getSelectionBounds() {
+  if (!excelState.grid || !excelState.anchor || !excelState.focus) return null;
+  const r1 = Math.min(excelState.anchor.r, excelState.focus.r);
+  const r2 = Math.max(excelState.anchor.r, excelState.focus.r);
+  const c1 = Math.min(excelState.anchor.c, excelState.focus.c);
+  const c2 = Math.max(excelState.anchor.c, excelState.focus.c);
+  return { r1, r2, c1, c2 };
+}
+
+function renderExcelSelection() {
+  clearExcelSelectionVisuals();
+  const bounds = getSelectionBounds();
+  if (!bounds || !excelState.grid) return;
+
+  const { matrix } = excelState.grid;
+  const seen = new Set();
+  for (let r = bounds.r1; r <= bounds.r2; r++) {
+    for (let c = bounds.c1; c <= bounds.c2; c++) {
+      const info = matrix[r]?.[c];
+      if (info && !seen.has(info.el)) {
+        seen.add(info.el);
+        info.el.classList.add('excel-selected-cell');
+      }
+    }
+  }
+
+  const activeInfo = matrix[excelState.focus.r]?.[excelState.focus.c];
+  if (activeInfo) {
+    activeInfo.el.classList.add('excel-active-cell');
+    activeInfo.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
+function drawRoundedPill(ctx, px, py, pw, ph, bgColor, textColor, label) {
+  const r = ph / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(px + r, py);
+  ctx.lineTo(px + pw - r, py);
+  ctx.arcTo(px + pw, py, px + pw, py + r, r);
+  ctx.arcTo(px + pw, py + ph, px + pw - r, py + ph, r);
+  ctx.lineTo(px + r, py + ph);
+  ctx.arcTo(px, py + ph, px, py + ph - r, r);
+  ctx.arcTo(px, py, px + r, py, r);
+  ctx.closePath();
+  ctx.fillStyle = bgColor;
+  ctx.fill();
+  ctx.fillStyle = textColor;
+  ctx.font = '600 10.5px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, px + pw / 2, py + ph / 2);
+  ctx.restore();
+}
+
+async function copyTableRowListAsImage(table, rowIndices, c1, c2, toastMsg = 'Selection copied as HD Image! (WhatsApp pe Ctrl+V karein)') {
+  if (!table || !rowIndices || !rowIndices.length) return;
+  const grid = buildTableGrid(table);
+  clearExcelSelectionVisuals();
+
+  const { matrix } = grid;
+  const rowMap = new Map();
+  rowIndices.forEach((r, idx) => rowMap.set(r, idx));
+
+  const getCellText = (el) => {
+    const inp = el.querySelector('input');
+    if (inp) return (inp.value || '').trim();
+    return (el.innerText || '').replace(/\s+/g, ' ').trim();
+  };
+
+  const getCellTypography = (el) => {
+    const cs = getComputedStyle(el);
+    let fontSize = parseFloat(el.style.fontSize || cs.fontSize) || 13;
+    let fontWeight = parseInt(cs.fontWeight, 10) || 600;
+    let color = cs.color;
+    const inner = el.querySelector('.pct-badge, strong, span');
+    if (inner) {
+      const ics = getComputedStyle(inner);
+      const ifs = parseFloat(inner.style.fontSize || ics.fontSize) || 0;
+      if (ifs > fontSize) fontSize = ifs;
+      if (inner.classList.contains('pct-badge')) {
+        fontWeight = parseInt(ics.fontWeight, 10) || 700;
+        color = ics.color || color;
+      }
+    }
+    fontWeight = Math.max(600, fontWeight);
+    fontSize = Math.round(fontSize * 1.06);
+    return { fontSize, fontWeight: String(fontWeight), color, align: cs.textAlign };
+  };
+
+  const isCellVisible = (el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    const tr = el.parentElement;
+    if (tr && getComputedStyle(tr).display === 'none') return false;
+    return true;
+  };
+
+  const measureCanvas = document.createElement('canvas');
+  const mctx = measureCanvas.getContext('2d');
+
+  const colWidths = [];
+  for (let c = c1; c <= c2; c++) {
+    let colVisible = false;
+    for (let rr = 0; rr < matrix.length; rr++) {
+      const cellInfo = matrix[rr]?.[c];
+      if (cellInfo && cellInfo.c1 === cellInfo.c2 && isCellVisible(cellInfo.el)) {
+        colVisible = true;
+        break;
+      }
+    }
+    if (!colVisible) {
+      colWidths.push(0);
+      continue;
+    }
+    let w = 64;
+    for (const r of rowIndices) {
+      const info = matrix[r]?.[c];
+      if (info && info.c1 === info.c2 && isCellVisible(info.el)) {
+        w = Math.max(w, Math.ceil(info.el.getBoundingClientRect().width));
+        const txt = getCellText(info.el);
+        if (txt && !info.el.classList.contains('brand-board-th')) {
+          const typo = getCellTypography(info.el);
+          mctx.font = `${typo.fontWeight} ${typo.fontSize}px "Segoe UI", Arial, sans-serif`;
+          w = Math.max(w, Math.ceil(mctx.measureText(txt).width + 18));
+        }
+      }
+    }
+    colWidths.push(w);
+  }
+
+  const rowHeights = [];
+  for (const r of rowIndices) {
+    let rowVisible = false;
+    let h = 24;
+    for (let c = c1; c <= c2; c++) {
+      const info = matrix[r]?.[c];
+      if (info && isCellVisible(info.el)) {
+        rowVisible = true;
+        if (info.r1 === info.r2) {
+          h = Math.max(h, Math.ceil(info.el.getBoundingClientRect().height));
+          const typo = getCellTypography(info.el);
+          h = Math.max(h, Math.ceil(typo.fontSize + 14));
+        }
+      }
+    }
+    rowHeights.push(rowVisible ? h : 0);
+  }
+
+  const totalW = colWidths.reduce((a, b) => a + b, 0);
+  const totalH = rowHeights.reduce((a, b) => a + b, 0);
+  if (totalW <= 0 || totalH <= 0) {
+    renderExcelSelection();
+    return;
+  }
+
+  const scale = totalW <= 1000 ? 2.5 : (totalW <= 2400 ? 2 : 1.5);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(totalW * scale);
+  canvas.height = Math.round(totalH * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  ctx.fillStyle = isLight ? '#ffffff' : '#0f172a';
+  ctx.fillRect(0, 0, totalW, totalH);
+
+  const colX = [0];
+  for (let i = 0; i < colWidths.length; i++) colX.push(colX[i] + colWidths[i]);
+  const rowY = [0];
+  for (let i = 0; i < rowHeights.length; i++) rowY.push(rowY[i] + rowHeights[i]);
+
+  const drawn = new Set();
+  for (let outR = 0; outR < rowIndices.length; outR++) {
+    const r = rowIndices[outR];
+    for (let c = c1; c <= c2; c++) {
+      const info = matrix[r]?.[c];
+      if (!info || drawn.has(info.el) || !isCellVisible(info.el)) continue;
+      drawn.add(info.el);
+
+      let outR2 = outR;
+      for (let rr = info.r1; rr <= info.r2; rr++) {
+        if (rowMap.has(rr)) outR2 = Math.max(outR2, rowMap.get(rr));
+      }
+      const cc1 = Math.max(c1, info.c1);
+      const cc2 = Math.min(c2, info.c2);
+
+      const x = colX[cc1 - c1];
+      const y = rowY[outR];
+      const w = colX[cc2 - c1 + 1] - x;
+      const h = rowY[outR2 + 1] - y;
+      if (w <= 0 || h <= 0) continue;
+
+      if (info.el.classList.contains('brand-board-th')) {
+        const grad = ctx.createLinearGradient(x, y, x + w, y);
+        grad.addColorStop(0, '#1e3a8a');
+        grad.addColorStop(1, isLight ? '#1e40af' : '#0f172a');
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, w, h);
+
+        ctx.strokeStyle = isLight ? '#1e40af' : '#334155';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+        const titleTxt = info.el.querySelector('.brand-board-title')?.innerText?.trim() || 'SALES MONITORING BOARD KARACHI';
+        const subTxt = info.el.querySelector('.brand-board-sub')?.innerText?.trim() || '';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 14px "Segoe UI", Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(titleTxt, x + 12, y + h * 0.36);
+        if (subTxt) {
+          ctx.fillStyle = isLight ? '#dbeafe' : '#cbd5e1';
+          ctx.font = '500 11px "Segoe UI", Arial, sans-serif';
+          ctx.fillText(subTxt, x + 12, y + h * 0.72);
+        }
+
+        if (w >= 540) {
+          const py = y + (h - 22) / 2;
+          let rx = x + w - 12;
+          const pills = [
+            { label: '< 75% Action Needed', bg: 'rgba(239, 68, 68, 0.25)', fg: '#fca5a5', pw: 120 },
+            { label: '75%-99% Watch', bg: 'rgba(245, 158, 11, 0.25)', fg: '#fde68a', pw: 102 },
+            { label: '>= 100% On Track', bg: 'rgba(16, 185, 129, 0.25)', fg: '#6ee7b7', pw: 112 }
+          ];
+          for (const p of pills) {
+            rx -= p.pw;
+            drawRoundedPill(ctx, rx, py, p.pw, 22, p.bg, p.fg, p.label);
+            rx -= 6;
+          }
+        }
+        continue;
+      }
+
+      const cs = getComputedStyle(info.el);
+      let bg = cs.backgroundColor;
+      if (!bg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') {
+        const trBg = getComputedStyle(info.el.parentElement).backgroundColor;
+        bg = trBg && trBg !== 'rgba(0, 0, 0, 0)' && trBg !== 'transparent'
+          ? trBg
+          : (isLight ? '#ffffff' : '#1e293b');
+      }
+
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y, w, h);
+
+      ctx.strokeStyle = isLight ? '#cbd5e1' : '#334155';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+      const text = getCellText(info.el);
+      if (text) {
+        const typo = getCellTypography(info.el);
+        ctx.fillStyle = typo.color || (isLight ? '#0f172a' : '#f1f5f9');
+        ctx.font = `${typo.fontWeight} ${typo.fontSize}px "Segoe UI", Arial, sans-serif`;
+        ctx.textBaseline = 'middle';
+
+        let tx = x + w - 8;
+        ctx.textAlign = 'right';
+        if (typo.align === 'left' || typo.align === 'start') {
+          tx = x + 8;
+          ctx.textAlign = 'left';
+        } else if (typo.align === 'center') {
+          tx = x + w / 2;
+          ctx.textAlign = 'center';
+        }
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x + 2, y + 1, w - 4, h - 2);
+        ctx.clip();
+        ctx.fillText(text, tx, y + h / 2);
+        ctx.restore();
+      }
+    }
+  }
+
+  renderExcelSelection();
+
+  const dataUrl = canvas.toDataURL('image/png');
+  const res = await window.api.copySelectionImage(dataUrl);
+  if (res && res.ok) {
+    showToast(toastMsg);
+  }
+}
+
+async function copyExcelSelectionAsImage() {
+  const bounds = getSelectionBounds();
+  if (!bounds || !excelState.grid || !excelState.table) return;
+  const rowIndices = [];
+  for (let r = bounds.r1; r <= bounds.r2; r++) rowIndices.push(r);
+  await copyTableRowListAsImage(excelState.table, rowIndices, bounds.c1, bounds.c2);
+}
+
+function initExcelGridSelection() {
+  const tableSelector = '#brandTable, #dsrSummaryTable, #dsrDivisionTable, #skuTable, #zeroShopTable, #zeroDsrTable, #zeroBrandTable, #dashTopBrandsTable, #kpiReportTable, #todayPlanTable, #tpTsePlanTable, #stockReportTable, #stockMissingTable, #priceStructureTable';
+
+  document.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.font-zoom-ctrl') || e.target.closest('.col-resizer')) return;
+    const cell = e.target.closest('td, th');
+    const table = cell ? cell.closest(tableSelector) : null;
+    if (!table || !cell) {
+      if (!e.target.closest(tableSelector)) {
+        excelState.table = null;
+        excelState.grid = null;
+        excelState.anchor = null;
+        excelState.focus = null;
+        clearExcelSelectionVisuals();
+      }
+      return;
+    }
+
+    const grid = buildTableGrid(table);
+    const info = grid.elToCoord.get(cell);
+    if (!info) return;
+
+    excelState.table = table;
+    excelState.grid = grid;
+
+    if (e.shiftKey && excelState.anchor) {
+      excelState.focus = { r: info.r1, c: info.c1 };
+    } else {
+      excelState.anchor = { r: info.r1, c: info.c1 };
+      excelState.focus = { r: info.r1, c: info.c1 };
+      excelState.isDragging = true;
+    }
+    renderExcelSelection();
+  });
+
+  document.addEventListener('mouseover', (e) => {
+    if (!excelState.isDragging || !excelState.table) return;
+    const cell = e.target.closest('td, th');
+    if (!cell || cell.closest('table') !== excelState.table) return;
+    const info = excelState.grid?.elToCoord.get(cell);
+    if (!info) return;
+    excelState.focus = { r: info.r1, c: info.c1 };
+    renderExcelSelection();
+  });
+
+  document.addEventListener('mouseup', () => {
+    excelState.isDragging = false;
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (!excelState.table || !excelState.focus) return;
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+      e.preventDefault();
+      copyExcelSelectionAsImage();
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      excelState.grid = buildTableGrid(excelState.table);
+      excelState.anchor = { r: 0, c: 0 };
+      excelState.focus = { r: excelState.grid.numRows - 1, c: excelState.grid.numCols - 1 };
+      renderExcelSelection();
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      excelState.anchor = null;
+      excelState.focus = null;
+      clearExcelSelectionVisuals();
+      return;
+    }
+
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+
+    const grid = buildTableGrid(excelState.table);
+    excelState.grid = grid;
+    const currInfo = grid.matrix[excelState.focus.r]?.[excelState.focus.c];
+    let nr = excelState.focus.r;
+    let nc = excelState.focus.c;
+
+    if (e.key === 'ArrowUp') nr = Math.max(0, (currInfo ? currInfo.r1 : nr) - 1);
+    else if (e.key === 'ArrowDown') nr = Math.min(grid.numRows - 1, (currInfo ? currInfo.r2 : nr) + 1);
+    else if (e.key === 'ArrowLeft') nc = Math.max(0, (currInfo ? currInfo.c1 : nc) - 1);
+    else if (e.key === 'ArrowRight') nc = Math.min(grid.numCols - 1, (currInfo ? currInfo.c2 : nc) + 1);
+
+    const nextInfo = grid.matrix[nr]?.[nc];
+    if (nextInfo) {
+      excelState.focus = { r: nr, c: nc };
+      if (!e.shiftKey) {
+        excelState.anchor = { r: nr, c: nc };
+      }
+      renderExcelSelection();
+    }
+  });
+}
+
+initExcelGridSelection();
+
+function initReportFontControls() {
+  const STORAGE_KEY = 'mayfair_cell_fonts_v1';
+  const tableSelector = '#brandTable, #dsrSummaryTable, #dsrDivisionTable, #skuTable, #zeroShopTable, #zeroDsrTable, #zeroBrandTable, #dashTopBrandsTable, #kpiReportTable, #todayPlanTable, #tpTsePlanTable, #stockReportTable, #stockMissingTable, #priceStructureTable';
+
+  let savedCellFonts = {};
+  try {
+    savedCellFonts = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {};
+  } catch {
+    savedCellFonts = {};
+  }
+
+  const persistFonts = () => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedCellFonts));
+    } catch {}
+  };
+
+  const clampPx = (v) => Math.max(9, Math.min(28, Math.round(v)));
+
+  const updateCtrlLabel = (panel, px) => {
+    const lbl = panel?.querySelector('.font-zoom-val');
+    if (lbl) lbl.textContent = px ? `${px}px` : '13px';
+  };
+
+  const applyCellFontSize = (cell, px) => {
+    if (!cell) return;
+    if (px) {
+      cell.style.fontSize = `${px}px`;
+      cell.querySelectorAll('.pct-badge, strong, span').forEach((el) => {
+        el.style.fontSize = `${px}px`;
+      });
+    } else {
+      cell.style.fontSize = '';
+      cell.querySelectorAll('.pct-badge, strong, span').forEach((el) => {
+        el.style.fontSize = '';
+      });
+    }
+  };
+
+  const applySavedFontsToTable = (table) => {
+    if (!table || !table.id) return;
+    const prefix = `${table.id}|`;
+    const matchingKeys = Object.keys(savedCellFonts).filter((k) => k.startsWith(prefix));
+    if (matchingKeys.length === 0) return;
+
+    const grid = buildTableGrid(table);
+    for (const key of matchingKeys) {
+      const parts = key.split('|');
+      const r = Number(parts[1]);
+      const c = Number(parts[2]);
+      const px = savedCellFonts[key];
+      const info = grid.matrix[r]?.[c];
+      if (info?.el && px) {
+        applyCellFontSize(info.el, px);
+      }
+    }
+  };
+
+  const applyAllSavedFonts = () => {
+    document.querySelectorAll(tableSelector).forEach((tbl) => applySavedFontsToTable(tbl));
+  };
+
+  // Clear any legacy whole-page font override & restore label from saved cell fonts
+  document.querySelectorAll('section.tab-panel').forEach((panel) => {
+    panel.style.removeProperty('--report-fs');
+    let panelPx = 13;
+    panel.querySelectorAll(tableSelector).forEach((tbl) => {
+      if (!tbl.id) return;
+      const prefix = `${tbl.id}|`;
+      for (const [k, v] of Object.entries(savedCellFonts)) {
+        if (k.startsWith(prefix) && v) panelPx = v;
+      }
+    });
+    updateCtrlLabel(panel, panelPx);
+  });
+
+  // Auto-reapply saved cell fonts whenever any report table re-renders
+  const pendingTables = new Set();
+  const observer = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      const tbl = m.target.closest ? m.target.closest(tableSelector) : null;
+      if (tbl) pendingTables.add(tbl);
+    }
+    if (pendingTables.size > 0) {
+      requestAnimationFrame(() => {
+        pendingTables.forEach((tbl) => applySavedFontsToTable(tbl));
+        pendingTables.clear();
+      });
+    }
+  });
+
+  document.querySelectorAll(tableSelector).forEach((tbl) => {
+    observer.observe(tbl, { childList: true, subtree: true });
+  });
+  applyAllSavedFonts();
+
+  const getSelectedExcelItems = (panel) => {
+    if (!excelState.table || !excelState.anchor || !excelState.focus) return [];
+    if (!panel.contains(excelState.table)) return [];
+    const tableId = excelState.table.id || '';
+    const grid = buildTableGrid(excelState.table);
+    const aInfo = grid.matrix[excelState.anchor.r]?.[excelState.anchor.c];
+    const fInfo = grid.matrix[excelState.focus.r]?.[excelState.focus.c];
+    if (!aInfo || !fInfo) return [];
+    const rMin = Math.min(aInfo.r1, fInfo.r1);
+    const rMax = Math.max(aInfo.r2, fInfo.r2);
+    const cMin = Math.min(aInfo.c1, fInfo.c1);
+    const cMax = Math.max(aInfo.c2, fInfo.c2);
+    const items = new Map();
+    for (let r = rMin; r <= rMax; r++) {
+      for (let c = cMin; c <= cMax; c++) {
+        const info = grid.matrix[r]?.[c];
+        if (info?.el && !items.has(info.el)) {
+          items.set(info.el, { el: info.el, key: tableId ? `${tableId}|${info.r1}|${info.c1}` : '' });
+        }
+      }
+    }
+    return Array.from(items.values());
+  };
+
+  document.addEventListener('click', (e) => {
+    const decBtn = e.target.closest('.btn-font-dec');
+    const incBtn = e.target.closest('.btn-font-inc');
+    const resetBtn = e.target.closest('.btn-font-reset');
+    if (!decBtn && !incBtn && !resetBtn) return;
+
+    const panel = e.target.closest('section.tab-panel');
+    if (!panel) return;
+
+    const selectedItems = getSelectedExcelItems(panel);
+
+    if (selectedItems.length === 0) {
+      if (resetBtn) {
+        panel.querySelectorAll(tableSelector).forEach((tbl) => {
+          const prefix = tbl.id ? `${tbl.id}|` : '';
+          if (prefix) {
+            Object.keys(savedCellFonts).forEach((k) => {
+              if (k.startsWith(prefix)) delete savedCellFonts[k];
+            });
+          }
+          tbl.querySelectorAll('td, th').forEach((cell) => applyCellFontSize(cell, null));
+        });
+        persistFonts();
+        updateCtrlLabel(panel, 13);
+        showToast('Table ke sab cell fonts reset ho gaye.');
+      } else {
+        showToast('Pehle table me cells select karein (click/drag), phir A+ / A- dabayein!');
+      }
+      return;
+    }
+
+    if (resetBtn) {
+      selectedItems.forEach(({ el, key }) => {
+        applyCellFontSize(el, null);
+        if (key) delete savedCellFonts[key];
+      });
+      persistFonts();
+      updateCtrlLabel(panel, 13);
+      return;
+    }
+
+    const delta = incBtn ? 1 : -1;
+    let lastPx = 13;
+    selectedItems.forEach(({ el, key }) => {
+      const curr = parseFloat(el.style.fontSize || getComputedStyle(el).fontSize) || 13;
+      const next = clampPx(curr + delta);
+      lastPx = next;
+      applyCellFontSize(el, next);
+      if (key) savedCellFonts[key] = next;
+    });
+    persistFonts();
+    updateCtrlLabel(panel, lastPx);
+  });
+}
+
+initReportFontControls();
+
+// ==================== STOCK REPORT ENGINE (VBA EXACT LOGIC) ====================
+const STOCK_MAT_TO_SKU_BUILTIN = {
+  '16492': '267', '16466': '183', '16198': '342', '16701': '363', '16468': '364',
+  '16524': '132', '14944': '133', '16518': '335', '16523': '308', '15985': '325',
+  '16640': '395', '16520': '382', '16519': '334', '16641': '328', '16798': '164',
+  '16487': '134', '16486': '338', '16724': '287', '16691': '165', '16799': '397',
+  '16126': '331', '16125': '336', '16124': '330', '16258': '360', '15973': '326',
+  '15839': '311', '16463': '271', '16038': '337', '15837': '313', '15836': '312',
+  '15829': '321', '16664': '160', '16800': '171', '16517': '333', '16238': '370',
+  '16666': '286', '15365': '193', '16638': '167', '15429': '396', '16444': '354',
+  '16455': '371', '16482': '391', '16484': '392', '16483': '393', '16209': '358',
+  '16234': '369', '16233': '379', '15722': '356', '16201': '357', '16422': '380',
+  '16477': '320', '16478': '300', '16475': '169', '16474': '240', '16476': '232',
+  '15716': '314', '15720': '318', '15719': '317', '15717': '315', '15718': '316',
+  '15721': '319', '15188': '228', '15211': '179', '15186': '226', '15189': '229',
+  '15184': '224', '15185': '225', '15183': '223', '15140': '206', '15143': '209',
+  '15138': '204', '15139': '205', '15142': '208', '15137': '203', '15304': '248',
+  '15300': '244', '15298': '242', '15299': '243', '15305': '249', '15303': '247',
+  '15297': '241', '16424': '343', '16132': '347', '16431': '346', '16135': '350',
+  '16426': '344', '16427': '348', '16429': '345', '16134': '349', '16421': '366',
+  '16420': '365', '16473': '351', '16472': '352', '16423': '386', '16489': '263',
+  '16498': '250', '16491': '265', '16496': '252', '16494': '266', '16499': '253',
+  '16500': '255', '16493': '268', '16495': '269', '16502': '256', '16501': '254',
+  '16497': '251', '16490': '264', '16232': '341', '16231': '162', '16259': '324',
+  '16432': '294', '16433': '293', '16434': '257', '16435': '238', '16081': '296',
+  '16436': '295', '15943': '262', '16086': '237', '16202': '359', '16479': '394',
+  '16450': '389', '16451': '387', '16452': '388', '16453': '390', '16581': '220',
+  '16580': '222', '16122': '340', '16569': '399', '16716': '361', '16512': '275',
+  '16513': '276', '16511': '277'
+};
+
+const STOCK_MAP_STORAGE_KEY = 'mayfair_stock_mapping_v1';
+const STOCK_ORDER_STORAGE_KEY = 'mayfair_stock_brand_order_v1';
+const STOCK_HIDE_STORAGE_KEY = 'mayfair_stock_hidden_v1';
+const STOCK_EFG_STORAGE_KEY = 'mayfair_stock_hide_efg_v1';
+
+function loadStockCustomMapping() {
+  try {
+    const raw = localStorage.getItem(STOCK_MAP_STORAGE_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch { return {}; }
+}
+function saveStockCustomMapping(obj) {
+  try { localStorage.setItem(STOCK_MAP_STORAGE_KEY, JSON.stringify(obj || {})); } catch {}
+  scheduleFirebasePush('Stock Mapping');
+}
+
+function loadStockBrandOrder() {
+  try {
+    const raw = localStorage.getItem(STOCK_ORDER_STORAGE_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch { return {}; }
+}
+function saveStockBrandOrder(obj) {
+  try { localStorage.setItem(STOCK_ORDER_STORAGE_KEY, JSON.stringify(obj || {})); } catch {}
+  scheduleFirebasePush('Stock Brand Order');
+}
+
+function loadStockHiddenKeys() {
+  try {
+    const raw = localStorage.getItem(STOCK_HIDE_STORAGE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch { return new Set(); }
+}
+function saveStockHiddenKeys(setObj) {
+  try { localStorage.setItem(STOCK_HIDE_STORAGE_KEY, JSON.stringify(Array.from(setObj || []))); } catch {}
+  scheduleFirebasePush('Stock Hidden Brands');
+}
+
+function getStockCategoryFromBrand(brandName) {
+  const u = String(brandName || '').trim().toUpperCase();
+  if (['BAKED CROISSANT', 'MAYFAIR DELIGHT', 'HEARTS'].includes(u)) return 'BAK';
+  if (['A1', 'BESTO', 'CAFE', 'CREMO', 'SPECIAL', 'WOW'].includes(u)) return 'BIS';
+  if ([
+    'CHASKA CANDY RS. 5', 'CHASKA', 'CREAMERS', 'FROOTO CANDY - RE. 1',
+    'FROOTO CANDY - RS. 2', 'FROOTO CANDY RS. 5', 'FRUIT GALA',
+    'MAYFAIR BUBBLE', 'MAYFAIR ECLAIRS', 'MILKO', 'RS:2 CANDY',
+    'TIGER', 'WOBBLY'
+  ].includes(u)) return 'CONF';
+
+  if (u.includes('CROISSANT') || u.includes('HEARTS')) return 'BAK';
+  if (u.includes('CREMO') || u.includes('SPECIAL') || u.includes('CAFE') || u.includes('BESTO') || u.includes('WOW') || u.includes('A1')) return 'BIS';
+  if (u.includes('CANDY') || u.includes('FROOTO') || u.includes('MAYFAIR') || u.includes('TIGER') || u.includes('WOBBLY') || u.includes('CREAMERS') || u.includes('MILKO') || u.includes('GALA') || u.includes('CHASKA')) return 'CONF';
+  return 'OTHER';
+}
+
+function getStockLastNumberFromBracket(txt) {
+  const s = String(txt || '');
+  const startPos = s.lastIndexOf('(');
+  const endPos = s.lastIndexOf(')');
+  if (startPos !== -1 && endPos > startPos) {
+    const inside = s.slice(startPos + 1, endPos);
+    const parts = inside.split(/x/i);
+    if (parts.length > 0) {
+      const n = parseFloat(parts[parts.length - 1].trim());
+      if (!Number.isNaN(n) && n > 0) return n;
+    }
+  }
+  return 12;
+}
+
+function getStockMappingLookup() {
+  const custom = loadStockCustomMapping(); // matCode -> skuCode
+  const matToSku = { ...STOCK_MAT_TO_SKU_BUILTIN };
+  for (const [mat, sku] of Object.entries(custom)) {
+    if (mat && sku) matToSku[String(mat).trim()] = String(sku).trim();
+  }
+  const skuToMat = {};
+  for (const [mat, sku] of Object.entries(STOCK_MAT_TO_SKU_BUILTIN)) {
+    if (!skuToMat[sku]) skuToMat[sku] = mat;
+  }
+  for (const [mat, sku] of Object.entries(custom)) {
+    if (mat && sku) skuToMat[String(sku).trim()] = String(mat).trim();
+  }
+  return { matToSku, skuToMat, custom };
+}
+
+function detectStockBrandFromProductName(prodName) {
+  const u = String(prodName || '').toUpperCase();
+  if (u.includes('HEARTS')) return 'HEARTS';
+  if (u.includes('CROISSANT')) return 'BAKED CROISSANT';
+  if (u.includes('SPECIAL')) return 'SPECIAL';
+  if (u.includes('CAFE')) return 'CAFE';
+  if (u.includes('BESTO')) return 'BESTO';
+  if (u.includes('CREMO')) return 'CREMO';
+  if (u.includes('WOW')) return 'WOW';
+  if (u.includes('FRUIT GALA')) return 'FRUIT GALA';
+  if (u.includes('MAYFAIR')) return 'MAYFAIR BUBBLE';
+  if (u.includes('TIGER')) return 'TIGER';
+  if (u.includes('WOBBLY')) return 'WOBBLY';
+  if (u.includes('CHASKA')) return 'CHASKA';
+  if (u.includes('MILKO')) return 'MILKO';
+  return 'OTHER BRANDS';
+}
+
+function computeStockReport() {
+  const stockRows = state.bookingData?.stockDataRows || [];
+  const dispRows = state.bookingData?.stockDispatchRows || [];
+  const { matToSku, skuToMat } = getStockMappingLookup();
+
+  const dispDict = {};
+  for (const d of dispRows) {
+    if (!d.matCode) continue;
+    dispDict[d.matCode] = (dispDict[d.matCode] || 0) + (d.dispQty || 0);
+  }
+
+  const brandDict = {};
+  const brandOrderList = [];
+  const ensureBrand = (b) => {
+    if (!brandDict[b]) {
+      brandDict[b] = {};
+      brandOrderList.push(b);
+    }
+    return brandDict[b];
+  };
+
+  for (const r of stockRows) {
+    const b = r.brand || 'OTHER BRANDS';
+    const sku = String(r.skuCode || '').trim();
+    if (!sku) continue;
+    const bMap = ensureBrand(b);
+    if (!bMap[sku]) {
+      bMap[sku] = { prodName: r.prodName || '', ctn: r.ctn || 0, box: r.box || 0 };
+    } else {
+      bMap[sku].ctn += r.ctn || 0;
+      bMap[sku].box += r.box || 0;
+    }
+  }
+
+  // Dispatch items not in Stock_Data
+  const missingList = [];
+  const seenMissing = new Set();
+  for (const d of dispRows) {
+    const mat = String(d.matCode || '').trim();
+    if (!mat) continue;
+    const mappedSku = matToSku[mat] || '';
+    const targetSku = mappedSku || `M-${mat}`;
+
+    let foundInStock = false;
+    for (const b of brandOrderList) {
+      if (brandDict[b][targetSku]) {
+        foundInStock = true;
+        break;
+      }
+    }
+    if (!foundInStock) {
+      const detBrand = detectStockBrandFromProductName(d.prodName);
+      const bMap = ensureBrand(detBrand);
+      if (!bMap[targetSku]) {
+        bMap[targetSku] = { prodName: d.prodName || '', ctn: 0, box: 0 };
+      }
+    }
+
+    if (!mappedSku && !seenMissing.has(mat)) {
+      seenMissing.add(mat);
+      missingList.push({
+        matCode: mat,
+        prodName: d.prodName || '',
+        dispQty: dispDict[mat] || 0
+      });
+    }
+  }
+
+  // Custom Brand Order + Category Sorting (BAK -> BIS -> CONF -> OTHER)
+  const customOrder = loadStockBrandOrder();
+  const sortedBrands = [];
+  const addedBrands = new Set();
+
+  const ranked = brandOrderList
+    .filter((b) => customOrder[b.toUpperCase()] !== undefined && customOrder[b.toUpperCase()] !== '')
+    .sort((a, b) => Number(customOrder[a.toUpperCase()]) - Number(customOrder[b.toUpperCase()]));
+
+  for (const b of ranked) {
+    if (!addedBrands.has(b)) { sortedBrands.push(b); addedBrands.add(b); }
+  }
+  for (const cat of ['BAK', 'BIS', 'CONF', 'OTHER']) {
+    for (const b of brandOrderList) {
+      if (!addedBrands.has(b) && getStockCategoryFromBrand(b) === cat) {
+        sortedBrands.push(b);
+        addedBrands.add(b);
+      }
+    }
+  }
+
+  const reportRows = [];
+  const catTotals = {
+    BAK: { name: 'BAKERY TOTAL', ctn: 0, box: 0, disp: 0, total: 0, hasRows: false },
+    BIS: { name: 'BISCUITS TOTAL', ctn: 0, box: 0, disp: 0, total: 0, hasRows: false },
+    CONF: { name: 'CONFECTIONERY TOTAL', ctn: 0, box: 0, disp: 0, total: 0, hasRows: false },
+    OTHER: { name: 'OTHER BRANDS TOTAL', ctn: 0, box: 0, disp: 0, total: 0, hasRows: false }
+  };
+
+  for (const b of sortedBrands) {
+    const skus = brandDict[b];
+    let bCtn = 0, bBox = 0, bDisp = 0, bTotal = 0;
+    for (const [sKey, info] of Object.entries(skus)) {
+      const isUnmatched = sKey.startsWith('M-');
+      const dispSku = isUnmatched ? sKey.slice(2) : sKey;
+      const matCode = isUnmatched ? dispSku : (skuToMat[sKey] || '');
+      const dispQty = matCode && dispDict[matCode] ? dispDict[matCode] : 0;
+      const ctnSize = getStockLastNumberFromBracket(info.prodName);
+      const totalQty = info.ctn + (info.box / ctnSize) + dispQty;
+
+      reportRows.push({
+        type: 'sku',
+        hideKey: `SKU|${dispSku}`,
+        brand: b,
+        skuCode: dispSku,
+        prodName: info.prodName,
+        ctn: info.ctn,
+        box: info.box,
+        disp: dispQty,
+        total: totalQty,
+        isUnmatched
+      });
+
+      bCtn += info.ctn;
+      bBox += info.box;
+      bDisp += dispQty;
+      bTotal += totalQty;
+    }
+
+    const totalLabel = `${b} - Total:`;
+    reportRows.push({
+      type: 'brand_total',
+      hideKey: `TOTAL|${totalLabel.toUpperCase()}`,
+      brand: '',
+      skuCode: totalLabel,
+      prodName: '',
+      ctn: bCtn,
+      box: bBox,
+      disp: bDisp,
+      total: bTotal
+    });
+
+    const cat = getStockCategoryFromBrand(b);
+    catTotals[cat].ctn += bCtn;
+    catTotals[cat].box += bBox;
+    catTotals[cat].disp += bDisp;
+    catTotals[cat].total += bTotal;
+    catTotals[cat].hasRows = true;
+  }
+
+  let grand = { ctn: 0, box: 0, disp: 0, total: 0 };
+  for (const cat of ['BAK', 'BIS', 'CONF', 'OTHER']) {
+    const c = catTotals[cat];
+    if (!c.hasRows) continue;
+    reportRows.push({
+      type: 'cat_total',
+      hideKey: `TOTAL|${c.name}`,
+      brand: '',
+      skuCode: c.name,
+      prodName: '',
+      ctn: c.ctn,
+      box: c.box,
+      disp: c.disp,
+      total: c.total
+    });
+    grand.ctn += c.ctn;
+    grand.box += c.box;
+    grand.disp += c.disp;
+    grand.total += c.total;
+  }
+
+  return { reportRows, grand, missingList, sortedBrands, stockRowsCount: stockRows.length, dispRowsCount: dispRows.length };
+}
+
+function renderStockReport() {
+  const tbody = $('stockReportBody');
+  const tfoot = $('stockReportFoot');
+  if (!tbody || !tfoot) return;
+
+  const hideEfg = localStorage.getItem(STOCK_EFG_STORAGE_KEY) === '1';
+  $('stockReportTable')?.classList.toggle('hide-efg', hideEfg);
+
+  const data = computeStockReport();
+  const hiddenKeys = loadStockHiddenKeys();
+
+  if ($('srTotalCtn')) $('srTotalCtn').textContent = fmt(data.grand.ctn, 2);
+  if ($('srTotalBox')) $('srTotalBox').textContent = fmt(data.grand.box, 2);
+  if ($('srTotalDisp')) $('srTotalDisp').textContent = fmt(data.grand.disp, 2);
+  if ($('srGrandTotal')) $('srGrandTotal').textContent = fmt(data.grand.total, 2);
+  if ($('srStockMeta')) $('srStockMeta').textContent = `Stock_Data: ${data.stockRowsCount.toLocaleString()} rows`;
+  if ($('srDispMeta')) $('srDispMeta').textContent = `TODAY_DISPATCH: ${data.dispRowsCount.toLocaleString()} rows`;
+  if ($('srMissingMeta')) $('srMissingMeta').textContent = `Missing Codes: ${data.missingList.length}`;
+  if ($('srMissingCountBadge')) $('srMissingCountBadge').textContent = `${data.missingList.length} Missing`;
+
+  const visibleSkuCount = data.reportRows.filter((r) => r.type === 'sku' && !hiddenKeys.has(r.hideKey)).length;
+  if ($('srTableMeta')) $('srTableMeta').textContent = `${visibleSkuCount} SKUs | ${data.sortedBrands.length} Brands`;
+
+  if (data.stockRowsCount === 0 && data.dispRowsCount === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" class="left">Upar <strong>Upload Stock_Data</strong> aur <strong>Upload TODAY_DISPATCH</strong> buttons se Excel files upload karein.</td></tr>';
+    tfoot.innerHTML = '';
+  } else {
+    tbody.innerHTML = data.reportRows
+      .filter((r) => !hiddenKeys.has(r.hideKey))
+      .map((r) => {
+        const rowCls = r.type === 'brand_total'
+          ? 'sr-brand-total-row'
+          : (r.type === 'cat_total' ? 'sr-cat-total-row' : (r.isUnmatched ? 'sr-unmatched-row' : ''));
+        return `
+          <tr class="${rowCls}">
+            <td class="left">${r.brand}</td>
+            <td class="${r.isUnmatched ? 'sr-sku-cell' : ''}">${r.skuCode}</td>
+            <td class="left">${r.prodName}</td>
+            <td class="col-efg">${fmt(r.ctn, 2)}</td>
+            <td class="col-efg">${fmt(r.box, 2)}</td>
+            <td class="col-efg">${fmt(r.disp, 2)}</td>
+            <td><strong>${fmt(r.total, 2)}</strong></td>
+          </tr>
+        `;
+      }).join('');
+
+    tfoot.innerHTML = `
+      <tr class="grand-total-row">
+        <td class="left"></td>
+        <td>GRAND TOTAL</td>
+        <td class="left"></td>
+        <td class="col-efg">${fmt(data.grand.ctn, 2)}</td>
+        <td class="col-efg">${fmt(data.grand.box, 2)}</td>
+        <td class="col-efg">${fmt(data.grand.disp, 2)}</td>
+        <td>${fmt(data.grand.total, 2)}</td>
+      </tr>
+    `;
+  }
+
+  const mBody = $('stockMissingBody');
+  const mFoot = $('stockMissingFoot');
+  if (mBody && mFoot) {
+    if (data.missingList.length === 0) {
+      mBody.innerHTML = '<tr><td colspan="4" class="left">Koi Missing Material Code nahi hai — sab dispatch codes mapped hain!</td></tr>';
+      mFoot.innerHTML = '';
+    } else {
+      const mTotal = data.missingList.reduce((s, m) => s + m.dispQty, 0);
+      mBody.innerHTML = data.missingList.map((m) => `
+        <tr class="sr-missing-row">
+          <td><strong>${m.matCode}</strong></td>
+          <td class="left">${m.prodName}</td>
+          <td>${fmt(m.dispQty, 2)}</td>
+          <td><button type="button" class="btn btn-primary btn-xs btn-quick-map-mat" data-mat="${m.matCode}">Map SKU</button></td>
+        </tr>
+      `).join('');
+      mFoot.innerHTML = `
+        <tr class="sr-missing-total-row">
+          <td></td>
+          <td class="left">Total:</td>
+          <td>${fmt(mTotal, 2)}</td>
+          <td></td>
+        </tr>
+      `;
+      mBody.querySelectorAll('.btn-quick-map-mat').forEach((btn) => {
+        btn.addEventListener('click', () => openStockMappingModal(btn.dataset.mat || ''));
+      });
+    }
+  }
+}
+
+function openStockMappingModal(prefillMat = '') {
+  const modal = $('stockMappingModal');
+  if (!modal) return;
+  if ($('srMapMatInput')) $('srMapMatInput').value = prefillMat;
+  if ($('srMapSkuInput')) $('srMapSkuInput').value = '';
+  const { custom } = getStockMappingLookup();
+  const tbody = $('srMappingListBody');
+  if (tbody) {
+    const entries = Object.entries(custom);
+    tbody.innerHTML = entries.length === 0
+      ? '<tr><td colspan="4" class="left">Abhi koi custom mapping save nahi hai (131 built-in codes active hain).</td></tr>'
+      : entries.map(([mat, sku]) => `
+        <tr>
+          <td><strong>${sku}</strong></td>
+          <td>${mat}</td>
+          <td>Custom</td>
+          <td><button type="button" class="btn btn-danger btn-xs btn-del-stock-map" data-mat="${mat}">Delete</button></td>
+        </tr>
+      `).join('');
+    tbody.querySelectorAll('.btn-del-stock-map').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cur = loadStockCustomMapping();
+        delete cur[btn.dataset.mat];
+        saveStockCustomMapping(cur);
+        openStockMappingModal('');
+        renderStockReport();
+      });
+    });
+  }
+  modal.classList.remove('hidden');
+  if (prefillMat && $('srMapSkuInput')) $('srMapSkuInput').focus();
+}
+
+function openStockBrandOrderModal() {
+  const modal = $('stockBrandOrderModal');
+  const listEl = $('srBrandOrderList');
+  if (!modal || !listEl) return;
+  const data = computeStockReport();
+  const savedOrd = loadStockBrandOrder();
+  const brands = Array.from(new Set([...data.sortedBrands, ...Object.keys(savedOrd)]));
+  listEl.innerHTML = brands.map((b) => {
+    const val = savedOrd[b.toUpperCase()] !== undefined ? savedOrd[b.toUpperCase()] : '';
+    return `
+      <div class="sr-brand-ord-row" data-brand="${b.replace(/"/g, '&quot;')}">
+        <span class="new-brand-name">${b}</span>
+        <input type="number" min="1" step="1" class="sr-brand-ord-inp" value="${val}" placeholder="Rank" />
+      </div>
+    `;
+  }).join('');
+  modal.classList.remove('hidden');
+}
+
+function openStockHideModal() {
+  const modal = $('stockHideModal');
+  const listEl = $('srHideCheckList');
+  if (!modal || !listEl) return;
+  const data = computeStockReport();
+  const hidden = loadStockHiddenKeys();
+  const renderList = () => {
+    const q = ($('srHideSearchInput')?.value || '').trim().toLowerCase();
+    listEl.innerHTML = data.reportRows
+      .filter((r) => !q || `${r.brand} ${r.skuCode} ${r.prodName}`.toLowerCase().includes(q))
+      .map((r) => {
+        const label = r.type === 'sku' ? `${r.brand} | SKU ${r.skuCode} — ${r.prodName}` : `[TOTAL] ${r.skuCode}`;
+        const checked = hidden.has(r.hideKey) ? 'checked' : '';
+        return `
+          <label class="sr-hide-item">
+            <input type="checkbox" class="sr-hide-chk" data-key="${r.hideKey.replace(/"/g, '&quot;')}" ${checked} />
+            <span>${label}</span>
+          </label>
+        `;
+      }).join('');
+  };
+  if ($('srHideSearchInput')) {
+    $('srHideSearchInput').value = '';
+    $('srHideSearchInput').oninput = renderList;
+  }
+  renderList();
+  modal.classList.remove('hidden');
+}
+
+
+// ==================== EXCEL-STYLE DRAG-TO-RESIZE COLUMNS ====================
+function initColumnResizers() {
+  const COL_STORAGE_KEY = 'mayfair_col_widths_v1';
+  const tableSelector = '#brandTable, #dsrSummaryTable, #dsrDivisionTable, #skuTable, #zeroShopTable, #zeroDsrTable, #zeroBrandTable, #dashTopBrandsTable, #kpiReportTable, #todayPlanTable, #tpTsePlanTable, #stockReportTable, #stockMissingTable, #priceStructureTable';
+
+  let savedWidths = {};
+  try {
+    savedWidths = JSON.parse(localStorage.getItem(COL_STORAGE_KEY) || '{}') || {};
+  } catch {
+    savedWidths = {};
+  }
+  const persistWidths = () => {
+    try { localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(savedWidths)); } catch {}
+  };
+
+  const getHeaderRow = (table) => {
+    const headerRows = Array.from(table.querySelectorAll('thead tr'));
+    return headerRows.length > 0 ? headerRows[headerRows.length - 1] : null;
+  };
+
+  const applySavedWidthsToTable = (table) => {
+    if (!table || !table.id) return;
+    const tblMap = savedWidths[table.id] || {};
+    const targetRow = getHeaderRow(table);
+    if (!targetRow) return;
+    const ths = Array.from(targetRow.children);
+    let hasCustom = false;
+    let totalW = 0;
+    const isHiddenCol = (th) => (
+      (th.classList.contains('col-efg') && !!th.closest('.hide-efg')) ||
+      (th.classList.contains('ps-col-margin') && !!th.closest('.ps-hide-margins')) ||
+      getComputedStyle(th).display === 'none'
+    );
+    ths.forEach((th, idx) => {
+      const w = tblMap[idx];
+      if (w) {
+        th.style.width = `${w}px`;
+        th.style.minWidth = `${w}px`;
+        th.style.maxWidth = `${w}px`;
+        hasCustom = true;
+        if (!isHiddenCol(th)) {
+          totalW += Number(w);
+        }
+      } else {
+        th.style.width = '';
+        th.style.minWidth = '';
+        th.style.maxWidth = '';
+      }
+    });
+    if (hasCustom) {
+      table.style.tableLayout = 'fixed';
+      table.style.minWidth = '0px';
+      table.style.maxWidth = 'none';
+      table.style.width = `${Math.max(totalW, 100)}px`;
+    } else {
+      table.style.tableLayout = '';
+      table.style.minWidth = '';
+      table.style.maxWidth = '';
+      table.style.width = '';
+    }
+  };
+
+  const makeResizerHandle = (table, targetRow, getTargetColIdx) => {
+    const handle = document.createElement('span');
+    handle.className = 'col-resizer';
+    handle.title = 'Drag to resize column (Double-click to reset)';
+    handle.addEventListener('click', (e) => e.stopPropagation());
+    handle.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (savedWidths[table.id]) {
+        delete savedWidths[table.id];
+        persistWidths();
+        applySavedWidthsToTable(table);
+        showToast('Column widths default par reset ho gayin!');
+      }
+    });
+    handle.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const ths = Array.from(targetRow.children);
+      if (!savedWidths[table.id]) savedWidths[table.id] = {};
+      ths.forEach((colTh, idx) => {
+        if (!savedWidths[table.id][idx] && getComputedStyle(colTh).display !== 'none') {
+          savedWidths[table.id][idx] = Math.max(52, Math.round(colTh.getBoundingClientRect().width));
+        }
+      });
+      const colIdx = getTargetColIdx();
+      if (colIdx < 0 || colIdx >= ths.length) return;
+      const startX = e.clientX;
+      const startW = savedWidths[table.id][colIdx] || Math.max(52, Math.round(ths[colIdx].getBoundingClientRect().width));
+      handle.classList.add('resizing');
+
+      const onMove = (mv) => {
+        const newW = Math.max(48, Math.round(startW + (mv.clientX - startX)));
+        savedWidths[table.id][colIdx] = newW;
+        applySavedWidthsToTable(table);
+      };
+      const onUp = () => {
+        handle.classList.remove('resizing');
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+        persistWidths();
+      };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+    return handle;
+  };
+
+  const attachHandlesToTable = (table) => {
+    if (!table || !table.id) return;
+    const headerRows = Array.from(table.querySelectorAll('thead tr'));
+    const targetRow = headerRows.length > 0 ? headerRows[headerRows.length - 1] : null;
+    if (!targetRow) return;
+
+    Array.from(targetRow.children).forEach((th, colIdx) => {
+      if (th.querySelector('.col-resizer')) return;
+      th.appendChild(makeResizerHandle(table, targetRow, () => colIdx));
+    });
+
+    if (headerRows.length > 1) {
+      const topRow = headerRows[0];
+      Array.from(topRow.children).forEach((topTh) => {
+        if (topTh.querySelector('.col-resizer')) return;
+        topTh.appendChild(makeResizerHandle(table, targetRow, () => {
+          const topCells = Array.from(topRow.children);
+          const botCells = Array.from(targetRow.children);
+          let visTarget = 0;
+          for (const c of topCells) {
+            if (getComputedStyle(c).display === 'none') continue;
+            visTarget += Math.max(1, c.colSpan || 1);
+            if (c === topTh) break;
+          }
+          let seenVis = 0;
+          for (let i = 0; i < botCells.length; i++) {
+            if (getComputedStyle(botCells[i]).display === 'none') continue;
+            seenVis++;
+            if (seenVis === visTarget) return i;
+          }
+          return -1;
+        }));
+      });
+    }
+    applySavedWidthsToTable(table);
+  };
+
+  const refreshAll = () => {
+    document.querySelectorAll(tableSelector).forEach(attachHandlesToTable);
+  };
+  refreshAll();
+
+  const obs = new MutationObserver(() => refreshAll());
+  obs.observe(document.body, { childList: true, subtree: true });
+}
+
+initColumnResizers();
+
+
+// ==================== PRICE STRUCTURE & NET MARGIN ENGINE ====================
+const PS_STORAGE_KEY = 'mayfair_price_structure_v1';
+
+const PS_DEFAULT_DATA = [
+  { div: 'BAKERY', divTitle: '1. BAKERY DIVISION', bg: '#e3f2fd', fg: '#0d47a1', group: 'Mayfair Hearts Group', sku: '183', desc: 'MAYFAIR HEARTS RS.10 (1X24X12)', wt: '10.0G', retTO: 2.46, wsTO: 2.46, displayTP: 228.48, invTPExcl: 187.35, fixedGst: 31.6, isBakery: true, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BAKERY', divTitle: '1. BAKERY DIVISION', bg: '#e3f2fd', fg: '#0d47a1', group: 'Mayfair Hearts Group', sku: '342', desc: 'MAYFAIR HEARTS RS.20 (2X12X12)', wt: '11.0G', retTO: 2.46, wsTO: 2.46, displayTP: 228.6, invTPExcl: 187.35, fixedGst: 31.6, isBakery: true, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BAKERY', divTitle: '1. BAKERY DIVISION', bg: '#e3f2fd', fg: '#0d47a1', group: 'Mayfair Hearts Group', sku: '403', desc: 'MAYFAIR HEARTS RS. 50 (6X12X12)', wt: '7.0G', retTO: 0, wsTO: 0, displayTP: 571.43, invTPExcl: 468.38, fixedGst: 79.04, isBakery: true, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BAKERY', divTitle: '1. BAKERY DIVISION', bg: '#e3f2fd', fg: '#0d47a1', group: 'Mayfair Delight & Baked Croissant Group', sku: '404', desc: 'MAYFAIR DELIGHT (CHOCO) RS.50 (1X6X12)', wt: '38.0G', retTO: 0, wsTO: 0, displayTP: 285.6, invTPExcl: 234.19, fixedGst: 40.04, isBakery: true, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BAKERY', divTitle: '1. BAKERY DIVISION', bg: '#e3f2fd', fg: '#0d47a1', group: 'Mayfair Delight & Baked Croissant Group', sku: '419', desc: 'MAYFAIR DELIGHT (CINNAMON) RS.50 (1X6X12)', wt: '38.0G', retTO: 0, wsTO: 0, displayTP: 285.6, invTPExcl: 234.19, fixedGst: 40.04, isBakery: true, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BAKERY', divTitle: '1. BAKERY DIVISION', bg: '#e3f2fd', fg: '#0d47a1', group: 'Mayfair Delight & Baked Croissant Group', sku: '420', desc: 'MAYFAIR DELIGHT (CHOCO) RS.100 (1X5X12)', wt: '75.0G', retTO: 0, wsTO: 0, displayTP: 476.19, invTPExcl: 390.32, fixedGst: 66.35, isBakery: true, customUnitMRP: 0, customPackPcs: 0 },
+
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Mayfair Bliss (Chunk) Group (Rs. 20 & Rs. 40)', sku: '421', desc: 'MAYFAIR BLISS (CHUNK) RS.20 (4X16X18)', wt: '18.0G', retTO: 5, wsTO: 5, displayTP: 304.76, invTPExcl: 255.95, fixedGst: 48.81, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Mayfair Bliss (Chunk) Group (Rs. 20 & Rs. 40)', sku: '422', desc: 'MAYFAIR BLISS (CHUNK) RS.40 (8X8X18)', wt: '36.0G', retTO: 5, wsTO: 15, displayTP: 304.76, invTPExcl: 255.95, fixedGst: 48.81, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Mayfair A1 Group (Rs. 10, Rs. 20, Rs. 40)', sku: '395', desc: 'MAYFAIR A1 SP RS.10 (4X24X18)', wt: '4.5G', retTO: 5, wsTO: 5, displayTP: 228.48, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Mayfair A1 Group (Rs. 10, Rs. 20, Rs. 40)', sku: '132', desc: 'MAYFAIR A1 HR RS.20 (6X12X12)', wt: '6.0G', retTO: 5, wsTO: 5, displayTP: 228.6, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Mayfair A1 Group (Rs. 10, Rs. 20, Rs. 40)', sku: '335', desc: 'MAYFAIR A1 JR RS.40 (12X6+2SPX12)', wt: '5.0G', retTO: 5, wsTO: 15, displayTP: 228.6, invTPExcl: 188.91, fixedGst: 39.66, isBakery: false, customUnitMRP: 40, customPackPcs: 6 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Café Group (Rs. 10, Rs. 20, Rs. 30, Rs. 40)', sku: '287', desc: 'CAFE SP RS.10 (4X24X18)', wt: '5.0G', retTO: 0, wsTO: 6, displayTP: 228, invTPExcl: 194.56, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Café Group (Rs. 10, Rs. 20, Rs. 30, Rs. 40)', sku: '397', desc: 'CAFE SP RS.10 (4X72+2X4)', wt: '4.8G', retTO: 5, wsTO: 5, displayTP: 683.76, invTPExcl: 570.88, fixedGst: 112.88, isBakery: false, customUnitMRP: 10, customPackPcs: 72 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Café Group (Rs. 10, Rs. 20, Rs. 30, Rs. 40)', sku: '164', desc: 'CAFÉ HR PILE RS.20 (8X12X12)', wt: '5.0G', retTO: 3, wsTO: 3, displayTP: 228.6, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Café Group (Rs. 10, Rs. 20, Rs. 30, Rs. 40)', sku: '134', desc: 'CAFE JHR RS.30 (10X8X12)', wt: '6.0G', retTO: 5, wsTO: 5, displayTP: 228.56, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Café Group (Rs. 10, Rs. 20, Rs. 30, Rs. 40)', sku: '338', desc: 'CAFE JR RS.40 (13X6+2SPX12)', wt: '5.0G', retTO: 5, wsTO: 15, displayTP: 228.6, invTPExcl: 188.91, fixedGst: 39.66, isBakery: false, customUnitMRP: 40, customPackPcs: 6 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Special Classic Group (Rs. 10, Rs. 20, Rs. 30, Rs. 40)', sku: '286', desc: 'SPECIAL CLASSIC SP RS.10 (4X24X18)', wt: '4.5G', retTO: 0, wsTO: 6, displayTP: 233.04, invTPExcl: 194.56, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Special Classic Group (Rs. 10, Rs. 20, Rs. 30, Rs. 40)', sku: '396', desc: 'SPECIAL CLASSIC SP RS.10 (4X72+2X4)', wt: '4.2G', retTO: 5, wsTO: 5, displayTP: 699.03, invTPExcl: 586.15, fixedGst: 112.88, isBakery: false, customUnitMRP: 10, customPackPcs: 72 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Special Classic Group (Rs. 10, Rs. 20, Rs. 30, Rs. 40)', sku: '160', desc: 'SPECIAL CLASSIC HR RS.20 (8X12X12)', wt: '5.0G', retTO: 3, wsTO: 3, displayTP: 228.6, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Special Classic Group (Rs. 10, Rs. 20, Rs. 30, Rs. 40)', sku: '171', desc: 'SPECIAL CLASSIC JHR RS.30 (10X8X12)', wt: '6.0G', retTO: 5, wsTO: 10, displayTP: 228.56, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Special Classic Group (Rs. 10, Rs. 20, Rs. 30, Rs. 40)', sku: '333', desc: 'SPECIAL CLASSIC JR RS.40 (13X6+2SPX12)', wt: '5.5G', retTO: 5, wsTO: 15, displayTP: 228.6, invTPExcl: 188.91, fixedGst: 39.66, isBakery: false, customUnitMRP: 40, customPackPcs: 6 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Special Chocolate Group (Rs. 20 & Rs. 40)', sku: '354', desc: 'SPECIAL CHOCOLATE HR RS.20 (6X12X12)', wt: '6.0G', retTO: 5, wsTO: 5, displayTP: 228.6, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Special Chocolate Group (Rs. 20 & Rs. 40)', sku: '384', desc: 'SPECIAL CHOCOLATE HR RS.20 (4X12X12)', wt: '5.0G', retTO: 5, wsTO: 10, displayTP: 228.6, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Special Chocolate Group (Rs. 20 & Rs. 40)', sku: '371', desc: 'SPECIAL CHOCOLATE JR RS.40 (11X6X12)', wt: '5.0G', retTO: 5, wsTO: 15, displayTP: 228.6, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Special Choco Delight Group (Rs. 20 & Rs. 40)', sku: '392', desc: 'SPECIAL CHOCO DELIGHT HR RS.20 (4X12X12)', wt: '6.0G', retTO: 15, wsTO: 15, displayTP: 228.6, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Special Choco Delight Group (Rs. 20 & Rs. 40)', sku: '393', desc: 'SPECIAL CHOCO DELIGHT JR RS.40 (9X6X12)', wt: '6.0G', retTO: 15, wsTO: 15, displayTP: 228.6, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Cremo Group (Strawberry & Chocolate)', sku: '311', desc: 'CREMO STRW SP RS.10 (2X24+1X12)', wt: '8.0G', retTO: 0, wsTO: 0, displayTP: 228.48, invTPExcl: 190.44, fixedGst: 38.13, isBakery: false, customUnitMRP: 10, customPackPcs: 24 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Cremo Group (Strawberry & Chocolate)', sku: '326', desc: 'CREMO STRW HR RS.20 (4X12+1SPX12)', wt: '8.0G', retTO: 0, wsTO: 0, displayTP: 228.6, invTPExcl: 190.44, fixedGst: 38.13, isBakery: false, customUnitMRP: 20, customPackPcs: 12 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Cremo Group (Strawberry & Chocolate)', sku: '360', desc: 'CREMO STRAW JR RS.40 (8X6+2SPX12)', wt: '7.5G', retTO: 5, wsTO: 15, displayTP: 228.6, invTPExcl: 188.91, fixedGst: 39.66, isBakery: false, customUnitMRP: 40, customPackPcs: 6 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Cremo Group (Strawberry & Chocolate)', sku: '400', desc: 'CREMO CHOCOLATE SP RS.10 (1X24X12)', wt: '8.0G', retTO: 10, wsTO: 10, displayTP: 228.48, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Cremo Group (Strawberry & Chocolate)', sku: '401', desc: 'CREMO CHOCOLATE HR RS.20 (2X12X12)', wt: '8.0G', retTO: 10, wsTO: 10, displayTP: 228.6, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Besto Group (Rs. 10, Rs. 20, Rs. 40)', sku: '328', desc: 'BESTO SP RS.10 (4X24X18)', wt: '5.0G', retTO: 5, wsTO: 5, displayTP: 228.48, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Besto Group (Rs. 10, Rs. 20, Rs. 40)', sku: '382', desc: 'BESTO HR RS.20 (6X12X12)', wt: '6.0G', retTO: 5, wsTO: 5, displayTP: 228.6, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Besto Group (Rs. 10, Rs. 20, Rs. 40)', sku: '334', desc: 'BESTO JR RS.40 (12X6+2SPX12)', wt: '5.0G', retTO: 5, wsTO: 15, displayTP: 228.6, invTPExcl: 188.91, fixedGst: 39.66, isBakery: false, customUnitMRP: 40, customPackPcs: 6 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Wow Group', sku: '379', desc: 'WOW C-TELA SP RS.10 (6X24X12)', wt: '5.0G', retTO: 5, wsTO: 5, displayTP: 228.48, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Wow Group', sku: '356', desc: 'WOW C-TELA TP 48 PCS (3X48X24)', wt: '5.0G', retTO: 3, wsTO: 3, displayTP: 228.48, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 5, customPackPcs: 48 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Wow Group', sku: '357', desc: 'WOW STRAWBELLA TP 48 PCS (3X48X24)', wt: '5.0G', retTO: 3, wsTO: 3, displayTP: 228.48, invTPExcl: 191.96, fixedGst: 36.61, isBakery: false, customUnitMRP: 5, customPackPcs: 48 },
+  { div: 'BISCUITS', divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', group: 'Wow Group', sku: '369', desc: 'WOW C-TELA RS.50 POUCH (24X48)', wt: '48.0G', retTO: 5, wsTO: 5, displayTP: 47.6, invTPExcl: 39.99, fixedGst: 7.63, isBakery: false, customUnitMRP: 50, customPackPcs: 1 },
+
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Frebbles Group (All Flavours)', sku: '411/414', desc: 'ALL FREBBLES BOX RS.10 (24X18)', wt: '8.0G', retTO: 5, wsTO: 5, displayTP: 205.13, invTPExcl: 173, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Frebbles Group (All Flavours)', sku: '412/415', desc: 'ALL FREBBLES BOX RS.20 (18X18)', wt: '19.0G', retTO: 5, wsTO: 5, displayTP: 307.69, invTPExcl: 259.5, fixedGst: 54.91, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Frebbles Group (All Flavours)', sku: '413/416', desc: 'ALL FREBBLES TRAY RS.50 (10X12)', wt: '35.0G', retTO: 10, wsTO: 10, displayTP: 427.35, invTPExcl: 360.41, fixedGst: 76.27, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Fruit Gala Group (All Flavours)', sku: '263-269', desc: 'ALL FRUIT GALA RS.2 BOX (100X30)', wt: '2.6G', retTO: 2, wsTO: 0, displayTP: 170.94, invTPExcl: 140.43, fixedGst: 30.51, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Fruit Gala Group (All Flavours)', sku: '351/352', desc: 'ALL FRUIT GALA RS.5 JAR (50X12)', wt: '5.5G', retTO: 5, wsTO: 10, displayTP: 213.68, invTPExcl: 175.54, fixedGst: 38.14, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Fruit Gala Group (All Flavours)', sku: '250-256', desc: 'ALL FRUIT GALA RS.2 JAR (250X12)', wt: '2.6G', retTO: 0, wsTO: 0, displayTP: 434.78, invTPExcl: 358.51, fixedGst: 76.27, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Creamers Group (All Flavours)', sku: '232/300', desc: 'ALL CREAMERS RS.2 POUCH (100X30)', wt: '2.4G', retTO: 2, wsTO: 2, displayTP: 170.94, invTPExcl: 140.43, fixedGst: 30.51, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Creamers Group (All Flavours)', sku: '380', desc: 'CREAMERS STRW RS.5 JAR (50X12)', wt: '4.8G', retTO: 9, wsTO: 9, displayTP: 217.39, invTPExcl: 179.26, fixedGst: 38.14, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Creamers Group (All Flavours)', sku: '240', desc: 'CREAMERS STRW RS.2 JAR (250X12)', wt: '2.6G', retTO: 0, wsTO: 0, displayTP: 427.35, invTPExcl: 351.08, fixedGst: 76.27, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Chaska Group (All Flavours)', sku: '257', desc: 'ALL CHASKA RS.2 BOX (100X30)', wt: '2.6G', retTO: 2, wsTO: 2, displayTP: 170.94, invTPExcl: 140.43, fixedGst: 30.51, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Chaska Group (All Flavours)', sku: '359/394', desc: 'ALL CHASKA RS.5 JAR (50X12)', wt: '5.0G', retTO: 5, wsTO: 10, displayTP: 213.68, invTPExcl: 175.54, fixedGst: 38.14, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Chaska Group (All Flavours)', sku: '238', desc: 'ALL CHASKA RS.2 JAR (250X12)', wt: '2.6G', retTO: 0, wsTO: 0, displayTP: 427.35, invTPExcl: 351.08, fixedGst: 76.27, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Frooto Group (All Flavours)', sku: '241-248', desc: 'ALL FROOTO RE.1 BOX (150X40)', wt: '1.6G', retTO: 0, wsTO: 0, displayTP: 131.12, invTPExcl: 108.24, fixedGst: 22.88, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Frooto Group (All Flavours)', sku: '203-206', desc: 'ALL FROOTO RE.1 BAG (60X60)', wt: '1.5G', retTO: 0, wsTO: 0, displayTP: 52.45, invTPExcl: 43.3, fixedGst: 9.15, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Frooto Group (All Flavours)', sku: '409', desc: 'FROOTO ORANGE BAG RE.1 (150X40)', wt: '1.6G', retTO: 0, wsTO: 0, displayTP: 131.12, invTPExcl: 108.24, fixedGst: 22.88, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Frooto Group (All Flavours)', sku: '407/410', desc: 'FROOTO LYCHEE / PEACH BAG RE.1 (150X40)', wt: '1.6G', retTO: 0, wsTO: 0, displayTP: 131.12, invTPExcl: 108.24, fixedGst: 22.88, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Frooto Group (All Flavours)', sku: '344', desc: 'ALL FROOTO RS.2 BOX (100X30)', wt: '2.6G', retTO: 0, wsTO: 0, displayTP: 170.94, invTPExcl: 140.43, fixedGst: 30.51, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Frooto Group (All Flavours)', sku: '387-390', desc: 'ALL FROOTO RS.5 JAR (50X12)', wt: '5.0G', retTO: 5, wsTO: 10, displayTP: 213.68, invTPExcl: 175.54, fixedGst: 38.14, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Frooto Group (All Flavours)', sku: '347/348', desc: 'ALL FROOTO RS.2 JAR (250X12)', wt: '2.6G', retTO: 0, wsTO: 0, displayTP: 427.35, invTPExcl: 351.08, fixedGst: 76.27, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Wobbly Group (All Flavours)', sku: '275-277', desc: 'ALL WOBBLY RS.10 (24X18) STRW/PEACH/AMROOD', wt: '9.6G', retTO: 6, wsTO: 5, displayTP: 215.27, invTPExcl: 178.66, fixedGst: 36.61, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Tiger & Mayfair Bubbles', sku: '399', desc: 'TIGER BUBBLE RE.1 BOX (200X27)', wt: '1.6G', retTO: 0, wsTO: 0, displayTP: 182.82, invTPExcl: 152.31, fixedGst: 30.51, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Tiger & Mayfair Bubbles', sku: '398', desc: 'TIGER BIG BUBBLE RS.2 BOX (85X40)', wt: '3.1G', retTO: 0, wsTO: 0, displayTP: 135.42, invTPExcl: 123.78, fixedGst: 25.93, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Tiger & Mayfair Bubbles', sku: '222', desc: 'TIGER BIG BUBBLE RS.2 JAR (250X12)', wt: '3.1G', retTO: 0, wsTO: 0, displayTP: 457.25, invTPExcl: 380.98, fixedGst: 76.27, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Tiger & Mayfair Bubbles', sku: '361', desc: 'MAYFAIR BUBBLE RS.5 BOX (50X12)', wt: '5.5G', retTO: 15, wsTO: 15, displayTP: 217.39, invTPExcl: 179.26, fixedGst: 38.14, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Eclairs, Milko Toffee & Sours', sku: '162', desc: 'MAYFAIR ECLAIRS POUCH (90X12)', wt: '5.0G', retTO: 0, wsTO: 0, displayTP: 396.13, invTPExcl: 327.48, fixedGst: 68.64, isBakery: false, customUnitMRP: 5, customPackPcs: 90 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Eclairs, Milko Toffee & Sours', sku: '341', desc: 'MAYFAIR ECLAIRS BAG (45X24) 5.5G', wt: '5.5G', retTO: 0, wsTO: 0, displayTP: 202.7, invTPExcl: 168.38, fixedGst: 34.32, isBakery: false, customUnitMRP: 5, customPackPcs: 45 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Eclairs, Milko Toffee & Sours', sku: '324', desc: 'MILKO TOFFEE RS.5 POUCH (90X12)', wt: '5.0G', retTO: 0, wsTO: 0, displayTP: 384.94, invTPExcl: 316.3, fixedGst: 68.64, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Eclairs, Milko Toffee & Sours', sku: '249', desc: 'RAGING SOURS BOX RE. 1 (150X40)', wt: '1.6G', retTO: 0, wsTO: 0, displayTP: 131.12, invTPExcl: 108.24, fixedGst: 22.88, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: 'Eclairs, Milko Toffee & Sours', sku: '365', desc: 'RAGING SOURS RS.2 BOX (100X30)', wt: '2.6G', retTO: 0, wsTO: 0, displayTP: 170.94, invTPExcl: 140.43, fixedGst: 30.51, isBakery: false, customUnitMRP: 0, customPackPcs: 0 },
+  { div: 'CONFECTIONERY', divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', group: "Sparkl'z Group", sku: '434', desc: "SPARKL'Z MIX FLAVOURS POUCH (25X20)", wt: '3.5G', retTO: 0, wsTO: 0, displayTP: 131, invTPExcl: 108.12, fixedGst: 22.88, isBakery: false, customUnitMRP: 5, customPackPcs: 25 }
+];
+
+const PS_HIDE_MARGINS_KEY = 'mayfair_ps_hide_margins_v1';
+let psRowsState = [];
+
+function loadPsRows() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PS_STORAGE_KEY) || 'null');
+    if (Array.isArray(saved) && saved.length > 0) {
+      psRowsState = saved;
+      return;
+    }
+  } catch {}
+  psRowsState = PS_DEFAULT_DATA.map((r) => ({ ...r }));
+}
+
+function savePsRows() {
+  try { localStorage.setItem(PS_STORAGE_KEY, JSON.stringify(psRowsState)); } catch {}
+  try { window.api?.syncPsMobileHtml?.(buildPsMobileHtmlDocument(psRowsState)); } catch {}
+  scheduleFirebasePush('Price Structure');
+}
+
+function psExtractUnitMRP(desc) {
+  const u = String(desc || '').toUpperCase();
+  const m = u.match(/(?:RS\.|RE\.)\s*([0-9]+(?:\.[0-9]+)?)/);
+  return m ? Number(m[1]) : 5;
+}
+
+function psExtractPackPcs(desc) {
+  const u = String(desc || '').toUpperCase();
+  const pStart = u.lastIndexOf('(');
+  const pEnd = u.lastIndexOf(')');
+  if (pStart < 0 || pEnd <= pStart) return 0;
+  const packStr = u.slice(pStart + 1, pEnd);
+  const parts = packStr.split('X');
+  const extractNum = (s) => {
+    const nm = String(s || '').trim().match(/^([0-9]+(?:\.[0-9]+)?)/);
+    return nm ? Number(nm[1]) : 0;
+  };
+  if (parts.length >= 3) {
+    return parts[1].includes('+') ? extractNum(parts[1].split('+')[0]) : extractNum(parts[1]);
+  }
+  if (parts.length === 2) return extractNum(parts[0]);
+  return 0;
+}
+
+const psRound2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+
+function computePsMetrics(item) {
+  const unitMrp = item.customUnitMRP > 0 ? Number(item.customUnitMRP) : psExtractUnitMRP(item.desc);
+  const packPcs = item.customPackPcs > 0 ? Number(item.customPackPcs) : psExtractPackPcs(item.desc);
+  const totalMrp = psRound2(unitMrp * packPcs);
+  const retTO = Number(item.retTO || 0);
+  const wsTO = Number(item.wsTO || 0);
+  const invTP = Number(item.invTPExcl || 0);
+  const fixedGst = Number(item.fixedGst || 0);
+
+  const calcRate = (discPct, scheme, advFactor) => {
+    const netExcl = psRound2(invTP * (1 - discPct)) - scheme;
+    if (item.isBakery) return psRound2((netExcl * 1.22) * advFactor);
+    return psRound2((netExcl + fixedGst) * advFactor);
+  };
+
+  const nfRet3 = calcRate(0.03, retTO, 1.025);
+  const nfRet4 = calcRate(0.04, retTO, 1.025);
+  const nfRet5 = calcRate(0.05, retTO, 1.025);
+  const fRet3 = calcRate(0.03, retTO, 1.005);
+  const fRet4 = calcRate(0.04, retTO, 1.005);
+  const fRet5 = calcRate(0.05, retTO, 1.005);
+  const nfWs7 = calcRate(0.07, wsTO, 1.025);
+  const fWs7 = calcRate(0.07, wsTO, 1.005);
+
+  const calcMargin = (rate) => (totalMrp > 0 ? ((totalMrp - rate) / totalMrp) * 100 : 0);
+
+  return {
+    unitMrp,
+    packPcs,
+    totalMrp,
+    nfRet3, nfRet4, nfRet5,
+    nfRet3M: calcMargin(nfRet3),
+    nfRet4M: calcMargin(nfRet4),
+    nfRet5M: calcMargin(nfRet5),
+    fRet3, fRet4, fRet5,
+    fRet3M: calcMargin(fRet3),
+    fRet4M: calcMargin(fRet4),
+    fRet5M: calcMargin(fRet5),
+    nfWs7,
+    nfWs7M: calcMargin(nfWs7),
+    fWs7,
+    fWs7M: calcMargin(fWs7),
+    wsDiff: psRound2(nfWs7 - fWs7)
+  };
+}
+
+
+function buildPsMobileHtmlDocument(rows) {
+  const safeRows = Array.isArray(rows) ? rows : [];
+  const jsonPayload = JSON.stringify(safeRows).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+  const updatedAt = new Date().toLocaleString('en-PK', {
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: true
+  });
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Mayfair Mobile Price Finder — Rehman Enterprises BR2</title>
+<style>
+  :root {
+    --bg: #eef2f7;
+    --surface: #ffffff;
+    --surface-soft: #f8fafc;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --nf-bg: #fff5f5;
+    --nf-border: #fecaca;
+    --nf-head: #b91c1c;
+    --f-bg: #f0fdf4;
+    --f-border: #bbf7d0;
+    --f-head: #15803d;
+    --accent: #1e3a8a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 10px 10px 28px;
+    line-height: 1.35;
+  }
+  .app-shell {
+    max-width: 540px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+    color: #fff;
+    border-radius: 15px;
+    padding: 12px 14px;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+  }
+  .hero-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .hero h1 { font-size: 15px; font-weight: 800; letter-spacing: 0.2px; }
+  .hero-sub { font-size: 11px; color: #cbd5e1; margin-top: 2px; }
+  .sync-pill {
+    font-size: 10px;
+    font-weight: 700;
+    background: rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.22);
+    color: #e0f2fe;
+    padding: 4px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    padding: 11px;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+  }
+  .div-pills {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    margin-bottom: 8px;
+  }
+  .div-pill {
+    border: 1px solid var(--border);
+    background: var(--surface-soft);
+    color: #334155;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .div-pill.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  .search-input {
+    width: 100%;
+    height: 38px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 0 11px;
+    font-size: 13px;
+    background: var(--surface-soft);
+    color: var(--text);
+    outline: none;
+    margin-bottom: 8px;
+  }
+  .search-input:focus { border-color: #2563eb; background: #fff; }
+  .sku-select-label {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 5px;
+    letter-spacing: 0.4px;
+  }
+  .sku-nav-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    position: relative;
+  }
+  .sku-trigger {
+    flex: 1;
+    min-width: 0;
+    height: 42px;
+    border: 1.5px solid var(--accent);
+    border-radius: 10px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+    background: #fff;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .sku-trigger-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sku-trigger-arrow {
+    font-size: 11px;
+    color: var(--accent);
+    flex-shrink: 0;
+    transition: transform 0.18s ease;
+  }
+  .sku-trigger.open .sku-trigger-arrow { transform: rotate(180deg); }
+  .step-btn {
+    height: 42px;
+    width: 38px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: var(--surface-soft);
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .step-btn:active { background: #e2e8f0; }
+
+  /* Custom Compact Smooth Dropdown List */
+  .sku-menu {
+    display: none;
+    margin-top: 6px;
+    max-height: 290px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  }
+  .sku-menu.open { display: block; }
+  .sku-menu-grp {
+    position: sticky;
+    top: 0;
+    background: #f1f5f9;
+    color: #334155;
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 5px 10px;
+    border-bottom: 1px solid #e2e8f0;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .sku-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    border: none;
+    border-bottom: 1px solid #f1f5f9;
+    background: #fff;
+    padding: 8px 10px;
+    text-align: left;
+    cursor: pointer;
+    font-size: 12px;
+    color: #0f172a;
+    line-height: 1.25;
+  }
+  .sku-menu-item:active { background: #eff6ff; }
+  .sku-menu-item.active { background: #dbeafe; font-weight: 800; }
+  .sku-menu-code {
+    background: #1e293b;
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .sku-menu-desc {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+
+  .sku-header { margin-bottom: 9px; }
+  .sku-badge {
+    display: inline-block;
+    background: #1e293b;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 7px;
+    margin-bottom: 4px;
+  }
+  .sku-meta { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .sku-title { font-size: 14px; font-weight: 800; color: #0f172a; margin-top: 2px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .kpi-box {
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 6px 4px;
+    text-align: center;
+  }
+  .kpi-lbl { font-size: 9.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .kpi-val { font-size: 12.5px; font-weight: 800; color: #0f172a; margin-top: 2px; }
+  .scheme-strip { display: flex; gap: 6px; margin-top: 8px; }
+  .scheme-pill {
+    flex: 1;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e40af;
+    border-radius: 8px;
+    padding: 5px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .col-card {
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: #fff;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+  }
+  .col-card.nf { border-color: var(--nf-border); background: var(--nf-bg); }
+  .col-card.filer { border-color: var(--f-border); background: var(--f-bg); }
+  .col-head { padding: 8px 6px; text-align: center; color: #fff; }
+  .col-card.nf .col-head { background: var(--nf-head); }
+  .col-card.filer .col-head { background: var(--f-head); }
+  .col-head-title { font-size: 12px; font-weight: 900; letter-spacing: 0.3px; }
+  .col-head-sub { font-size: 10px; opacity: 0.92; font-weight: 600; margin-top: 1px; }
+  .rate-list { padding: 7px; display: flex; flex-direction: column; gap: 6px; }
+  .rate-item {
+    background: #fff;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 10px;
+    padding: 7px 8px;
+  }
+  .rate-item.ws { border-width: 1.5px; }
+  .col-card.nf .rate-item.ws { border-color: #f59e0b; background: #fffbeb; }
+  .col-card.filer .rate-item.ws { border-color: #2563eb; background: #eff6ff; }
+  .rate-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .rate-tag { font-size: 10.5px; font-weight: 800; color: #334155; }
+  .margin-tag {
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 2px 5px;
+    border-radius: 999px;
+  }
+  .col-card.nf .margin-tag { background: #fee2e2; color: #991b1b; }
+  .col-card.filer .margin-tag { background: #dcfce7; color: #166534; }
+  .rate-val { font-size: 17px; font-weight: 900; color: #0f172a; margin-top: 2px; }
+  .rate-val span { font-size: 10.5px; font-weight: 700; color: var(--muted); margin-right: 2px; }
+
+  .diff-pill {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e3a8a;
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 800;
+    text-align: center;
+    margin-bottom: 8px;
+  }
+  .action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .copy-btn {
+    border: none;
+    border-radius: 10px;
+    padding: 10px 8px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    color: #fff;
+    text-align: center;
+  }
+  .copy-btn.text-btn { background: #16a34a; }
+  .copy-btn.img-btn { background: #0369a1; }
+  .copy-btn:active { transform: scale(0.98); }
+  .footer-note { text-align: center; font-size: 10px; color: var(--muted); padding-top: 2px; }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <div class="hero">
+    <div class="hero-top">
+      <div>
+        <h1>MAYFAIR PRICE FINDER</h1>
+        <div class="hero-sub">Rehman Enterprises BR2 — Karachi (TSM Danish Rais)</div>
+      </div>
+      <div class="sync-pill">Updated: ${updatedAt}</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="div-pills" id="divPills">
+      <button type="button" class="div-pill active" data-div="ALL">ALL</button>
+      <button type="button" class="div-pill" data-div="BAKERY">BAKERY</button>
+      <button type="button" class="div-pill" data-div="BISCUITS">BISCUITS</button>
+      <button type="button" class="div-pill" data-div="CONFECTIONERY">CONF</button>
+    </div>
+
+    <input id="searchInput" class="search-input" type="search" placeholder="Search SKU code ya product name..." />
+
+    <label class="sku-select-label">Select SKU (<span id="skuCountLbl">0</span> items)</label>
+    <div class="sku-nav-row">
+      <button type="button" class="step-btn" id="btnPrevSku" title="Previous SKU">&#9664;</button>
+      <button type="button" class="sku-trigger" id="skuTrigger">
+        <span class="sku-trigger-text" id="skuTriggerText">Select SKU...</span>
+        <span class="sku-trigger-arrow">&#9660;</span>
+      </button>
+      <button type="button" class="step-btn" id="btnNextSku" title="Next SKU">&#9654;</button>
+    </div>
+    <div class="sku-menu" id="skuMenu"></div>
+  </div>
+
+  <div class="card">
+    <div class="sku-header">
+      <span class="sku-badge" id="lblSkuCode">SKU --</span>
+      <div class="sku-meta" id="lblSkuGroup">--</div>
+      <div class="sku-title" id="lblSkuDesc">Select a SKU</div>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi-box"><div class="kpi-lbl">Unit MRP</div><div class="kpi-val" id="valUnitMrp">0.00</div></div>
+      <div class="kpi-box"><div class="kpi-lbl">Pack Pcs</div><div class="kpi-val" id="valPackPcs">0</div></div>
+      <div class="kpi-box"><div class="kpi-lbl">Box MRP</div><div class="kpi-val" id="valBoxMrp">0.00</div></div>
+      <div class="kpi-box"><div class="kpi-lbl">Base TP</div><div class="kpi-val" id="valBaseTp">0.00</div></div>
+    </div>
+    <div class="scheme-strip">
+      <div class="scheme-pill">Retail Scheme: Rs. <span id="valRetScheme">0.00</span></div>
+      <div class="scheme-pill">WS Scheme: Rs. <span id="valWsScheme">0.00</span></div>
+    </div>
+  </div>
+
+  <div class="compare-grid">
+    <div class="col-card nf">
+      <div class="col-head">
+        <div class="col-head-title">NON-FILER</div>
+        <div class="col-head-sub">2.5% Adv. Tax</div>
+      </div>
+      <div class="rate-list">
+        <div class="rate-item">
+          <div class="rate-top"><span class="rate-tag">RET 3%</span><span class="margin-tag" id="mNf3">0.00%</span></div>
+          <div class="rate-val"><span>Rs.</span><b id="rNf3">0.00</b></div>
+        </div>
+        <div class="rate-item">
+          <div class="rate-top"><span class="rate-tag">RET 4%</span><span class="margin-tag" id="mNf4">0.00%</span></div>
+          <div class="rate-val"><span>Rs.</span><b id="rNf4">0.00</b></div>
+        </div>
+        <div class="rate-item">
+          <div class="rate-top"><span class="rate-tag">RET 5%</span><span class="margin-tag" id="mNf5">0.00%</span></div>
+          <div class="rate-val"><span>Rs.</span><b id="rNf5">0.00</b></div>
+        </div>
+        <div class="rate-item ws">
+          <div class="rate-top"><span class="rate-tag">WS 7% NET</span><span class="margin-tag" id="mNf7">0.00%</span></div>
+          <div class="rate-val"><span>Rs.</span><b id="rNf7">0.00</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-card filer">
+      <div class="col-head">
+        <div class="col-head-title">FILER</div>
+        <div class="col-head-sub">0.5% Adv. Tax</div>
+      </div>
+      <div class="rate-list">
+        <div class="rate-item">
+          <div class="rate-top"><span class="rate-tag">RET 3%</span><span class="margin-tag" id="mF3">0.00%</span></div>
+          <div class="rate-val"><span>Rs.</span><b id="rF3">0.00</b></div>
+        </div>
+        <div class="rate-item">
+          <div class="rate-top"><span class="rate-tag">RET 4%</span><span class="margin-tag" id="mF4">0.00%</span></div>
+          <div class="rate-val"><span>Rs.</span><b id="rF4">0.00</b></div>
+        </div>
+        <div class="rate-item">
+          <div class="rate-top"><span class="rate-tag">RET 5%</span><span class="margin-tag" id="mF5">0.00%</span></div>
+          <div class="rate-val"><span>Rs.</span><b id="rF5">0.00</b></div>
+        </div>
+        <div class="rate-item ws">
+          <div class="rate-top"><span class="rate-tag">WS 7% NET</span><span class="margin-tag" id="mF7">0.00%</span></div>
+          <div class="rate-val"><span>Rs.</span><b id="rF7">0.00</b></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="diff-pill">Filer WS Savings: Rs. <span id="valWsDiff">0.00</span></div>
+    <div class="action-row">
+      <button type="button" class="copy-btn text-btn" id="btnCopyQuote">📋 Copy Text</button>
+      <button type="button" class="copy-btn img-btn" id="btnCopyImg">📷 Share / Save Image</button>
+    </div>
+  </div>
+
+  <div class="footer-note">Auto-linked with Mayfair Sales Pro Price Structure &bull; Net Margin = (MRP - Net Landing) / MRP</div>
+</div>
+
+<script>
+const PS_DATA = ${jsonPayload};
+
+const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+const fmt2 = (v) => Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtPct = (v) => Number(v || 0).toFixed(2) + '%';
+
+function extractUnitMRP(desc) {
+  const u = String(desc || '').toUpperCase();
+  const m = u.match(/(?:RS\\.|RE\\.)\\s*([0-9]+(?:\\.[0-9]+)?)/);
+  return m ? Number(m[1]) : 5;
+}
+
+function extractPackPcs(desc) {
+  const u = String(desc || '').toUpperCase();
+  const pStart = u.lastIndexOf('(');
+  const pEnd = u.lastIndexOf(')');
+  if (pStart < 0 || pEnd <= pStart) return 0;
+  const parts = u.slice(pStart + 1, pEnd).split('X');
+  const extractNum = (s) => {
+    const nm = String(s || '').trim().match(/^([0-9]+(?:\\.[0-9]+)?)/);
+    return nm ? Number(nm[1]) : 0;
+  };
+  if (parts.length >= 3) {
+    return parts[1].includes('+') ? extractNum(parts[1].split('+')[0]) : extractNum(parts[1]);
+  }
+  if (parts.length === 2) return extractNum(parts[0]);
+  return 0;
+}
+
+function computeMetrics(item) {
+  const unitMrp = item.customUnitMRP > 0 ? Number(item.customUnitMRP) : extractUnitMRP(item.desc);
+  const packPcs = item.customPackPcs > 0 ? Number(item.customPackPcs) : extractPackPcs(item.desc);
+  const totalMrp = round2(unitMrp * packPcs);
+  const retTO = Number(item.retTO || 0);
+  const wsTO = Number(item.wsTO || 0);
+  const invTP = Number(item.invTPExcl || 0);
+  const fixedGst = Number(item.fixedGst || 0);
+  const baseTP = Number(item.displayTP || 0) > 0
+    ? Number(item.displayTP)
+    : (item.isBakery ? round2(invTP * 1.22) : round2(invTP + fixedGst));
+
+  const calcRate = (discPct, scheme, advFactor) => {
+    const netExcl = round2(invTP * (1 - discPct)) - scheme;
+    if (item.isBakery) return round2((netExcl * 1.22) * advFactor);
+    return round2((netExcl + fixedGst) * advFactor);
+  };
+
+  const nfRet3 = calcRate(0.03, retTO, 1.025);
+  const nfRet4 = calcRate(0.04, retTO, 1.025);
+  const nfRet5 = calcRate(0.05, retTO, 1.025);
+  const fRet3 = calcRate(0.03, retTO, 1.005);
+  const fRet4 = calcRate(0.04, retTO, 1.005);
+  const fRet5 = calcRate(0.05, retTO, 1.005);
+  const nfWs7 = calcRate(0.07, wsTO, 1.025);
+  const fWs7 = calcRate(0.07, wsTO, 1.005);
+  const calcMargin = (rate) => (totalMrp > 0 ? ((totalMrp - rate) / totalMrp) * 100 : 0);
+
+  return {
+    unitMrp, packPcs, totalMrp, baseTP, retTO, wsTO,
+    nfRet3, nfRet4, nfRet5, nfWs7,
+    nfRet3M: calcMargin(nfRet3), nfRet4M: calcMargin(nfRet4), nfRet5M: calcMargin(nfRet5), nfWs7M: calcMargin(nfWs7),
+    fRet3, fRet4, fRet5, fWs7,
+    fRet3M: calcMargin(fRet3), fRet4M: calcMargin(fRet4), fRet5M: calcMargin(fRet5), fWs7M: calcMargin(fWs7),
+    wsDiff: round2(nfWs7 - fWs7)
+  };
+}
+
+let activeDiv = 'ALL';
+let filteredList = [];
+let selectedIdx = 0;
+
+const el = (id) => document.getElementById(id);
+
+function closeMenu() {
+  el('skuMenu').classList.remove('open');
+  el('skuTrigger').classList.remove('open');
+}
+
+function populateDropdown() {
+  const q = (el('searchInput').value || '').trim().toLowerCase();
+  const prevSku = filteredList[selectedIdx] ? String(filteredList[selectedIdx].sku) : '';
+  filteredList = PS_DATA.filter((r) => {
+    if (activeDiv !== 'ALL' && r.div !== activeDiv) return false;
+    if (!q) return true;
+    return String(r.sku || '').toLowerCase().includes(q) ||
+      String(r.desc || '').toLowerCase().includes(q) ||
+      String(r.group || '').toLowerCase().includes(q);
+  });
+
+  el('skuCountLbl').textContent = filteredList.length;
+  const menu = el('skuMenu');
+  menu.innerHTML = '';
+
+  if (!filteredList.length) {
+    selectedIdx = -1;
+    el('skuTriggerText').textContent = 'Koi SKU nahi mila';
+    menu.innerHTML = '<div style="padding:12px;text-align:center;font-size:12px;color:#64748b;">Koi SKU nahi mila</div>';
+    renderSelectedSku();
+    return;
+  }
+
+  const foundIdx = prevSku ? filteredList.findIndex((r) => String(r.sku) === prevSku) : -1;
+  selectedIdx = foundIdx >= 0 ? foundIdx : 0;
+
+  let curGroup = '';
+  filteredList.forEach((item, idx) => {
+    const gLabel = item.div + ' — ' + item.group;
+    if (gLabel !== curGroup) {
+      curGroup = gLabel;
+      const gDiv = document.createElement('div');
+      gDiv.className = 'sku-menu-grp';
+      gDiv.textContent = gLabel;
+      menu.appendChild(gDiv);
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sku-menu-item' + (idx === selectedIdx ? ' active' : '');
+    btn.dataset.idx = String(idx);
+    btn.innerHTML = '<span class="sku-menu-code">' + item.sku + '</span><span class="sku-menu-desc">' + item.desc + '</span>';
+    btn.addEventListener('click', () => {
+      selectedIdx = idx;
+      closeMenu();
+      renderSelectedSku();
+    });
+    menu.appendChild(btn);
+  });
+
+  renderSelectedSku();
+}
+
+function renderSelectedSku() {
+  const item = filteredList[selectedIdx];
+  document.querySelectorAll('.sku-menu-item').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.idx) === selectedIdx);
+  });
+  if (!item) {
+    el('skuTriggerText').textContent = 'Select SKU...';
+    el('lblSkuCode').textContent = 'SKU --';
+    el('lblSkuGroup').textContent = '--';
+    el('lblSkuDesc').textContent = 'Koi SKU select nahi hua';
+    return;
+  }
+  el('skuTriggerText').textContent = item.sku + ' — ' + item.desc;
+  const m = computeMetrics(item);
+  el('lblSkuCode').textContent = 'SKU ' + item.sku;
+  el('lblSkuGroup').textContent = item.div + ' • ' + item.group;
+  el('lblSkuDesc').textContent = item.desc;
+  el('valUnitMrp').textContent = fmt2(m.unitMrp);
+  el('valPackPcs').textContent = Math.round(m.packPcs);
+  el('valBoxMrp').textContent = fmt2(m.totalMrp);
+  el('valBaseTp').textContent = fmt2(m.baseTP);
+  el('valRetScheme').textContent = fmt2(m.retTO);
+  el('valWsScheme').textContent = fmt2(m.wsTO);
+
+  el('rNf3').textContent = fmt2(m.nfRet3); el('mNf3').textContent = fmtPct(m.nfRet3M);
+  el('rNf4').textContent = fmt2(m.nfRet4); el('mNf4').textContent = fmtPct(m.nfRet4M);
+  el('rNf5').textContent = fmt2(m.nfRet5); el('mNf5').textContent = fmtPct(m.nfRet5M);
+  el('rNf7').textContent = fmt2(m.nfWs7);  el('mNf7').textContent = fmtPct(m.nfWs7M);
+
+  el('rF3').textContent = fmt2(m.fRet3);   el('mF3').textContent = fmtPct(m.fRet3M);
+  el('rF4').textContent = fmt2(m.fRet4);   el('mF4').textContent = fmtPct(m.fRet4M);
+  el('rF5').textContent = fmt2(m.fRet5);   el('mF5').textContent = fmtPct(m.fRet5M);
+  el('rF7').textContent = fmt2(m.fWs7);    el('mF7').textContent = fmtPct(m.fWs7M);
+  el('valWsDiff').textContent = fmt2(m.wsDiff);
+}
+
+el('skuTrigger').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const isOpen = el('skuMenu').classList.toggle('open');
+  el('skuTrigger').classList.toggle('open', isOpen);
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.sku-nav-row') && !e.target.closest('#skuMenu')) {
+    closeMenu();
+  }
+});
+
+el('divPills').addEventListener('click', (e) => {
+  const btn = e.target.closest('.div-pill');
+  if (!btn) return;
+  activeDiv = btn.dataset.div || 'ALL';
+  document.querySelectorAll('.div-pill').forEach((b) => b.classList.toggle('active', b === btn));
+  populateDropdown();
+});
+
+el('searchInput').addEventListener('input', populateDropdown);
+
+el('btnPrevSku').addEventListener('click', () => {
+  if (selectedIdx > 0) {
+    selectedIdx -= 1;
+    renderSelectedSku();
+  }
+});
+
+el('btnNextSku').addEventListener('click', () => {
+  if (selectedIdx < filteredList.length - 1) {
+    selectedIdx += 1;
+    renderSelectedSku();
+  }
+});
+
+function copyTextFallback(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  ta.style.top = '0';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, ta.value.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  document.body.removeChild(ta);
+  return ok;
+}
+
+el('btnCopyQuote').addEventListener('click', async () => {
+  const item = filteredList[selectedIdx];
+  if (!item) return;
+  const m = computeMetrics(item);
+  const text = [
+    '*' + item.sku + ' — ' + item.desc + '*',
+    'Box MRP: Rs. ' + fmt2(m.totalMrp) + ' | Base TP: Rs. ' + fmt2(m.baseTP),
+    'Ret. Scheme: Rs. ' + fmt2(m.retTO) + ' | WS Scheme: Rs. ' + fmt2(m.wsTO),
+    '',
+    '*NON-FILER (2.5% Adv. Tax)*',
+    '• Ret 3%: Rs. ' + fmt2(m.nfRet3) + ' (' + fmtPct(m.nfRet3M) + ')',
+    '• Ret 4%: Rs. ' + fmt2(m.nfRet4) + ' (' + fmtPct(m.nfRet4M) + ')',
+    '• Ret 5%: Rs. ' + fmt2(m.nfRet5) + ' (' + fmtPct(m.nfRet5M) + ')',
+    '• WS 7%: Rs. ' + fmt2(m.nfWs7) + ' (' + fmtPct(m.nfWs7M) + ')',
+    '',
+    '*FILER (0.5% Adv. Tax)*',
+    '• Ret 3%: Rs. ' + fmt2(m.fRet3) + ' (' + fmtPct(m.fRet3M) + ')',
+    '• Ret 4%: Rs. ' + fmt2(m.fRet4) + ' (' + fmtPct(m.fRet4M) + ')',
+    '• Ret 5%: Rs. ' + fmt2(m.fRet5) + ' (' + fmtPct(m.fRet5M) + ')',
+    '• WS 7%: Rs. ' + fmt2(m.fWs7) + ' (' + fmtPct(m.fWs7M) + ')'
+  ].join('\\n');
+
+  let copied = copyTextFallback(text);
+  if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(text); copied = true; } catch {}
+  }
+  const btn = el('btnCopyQuote');
+  btn.textContent = copied ? '✅ Copied!' : '⚠️ Select & Copy';
+  setTimeout(() => { btn.textContent = '📋 Copy Text'; }, 1600);
+});
+
+el('btnCopyImg').addEventListener('click', async () => {
+  const item = filteredList[selectedIdx];
+  if (!item) return;
+  const m = computeMetrics(item);
+  const w = 900, h = 640;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#eef2f7';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(24, 20, w - 48, 92);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText('SKU ' + item.sku + ' — ' + item.desc, 44, 60);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = 'bold 17px sans-serif';
+  ctx.fillText('Box MRP: Rs. ' + fmt2(m.totalMrp) + '   |   Base TP: Rs. ' + fmt2(m.baseTP) + '   |   Ret Schem: ' + fmt2(m.retTO) + '   |   WS Schem: ' + fmt2(m.wsTO), 44, 94);
+
+  const drawCol = (x, title, sub, headColor, bgColor, rowsArr) => {
+    const cw = 414;
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(x, 130, cw, 430);
+    ctx.fillStyle = headColor;
+    ctx.fillRect(x, 130, cw, 62);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(title, x + cw / 2, 160);
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(sub, x + cw / 2, 182);
+
+    rowsArr.forEach((rw, idx) => {
+      const ry = 208 + idx * 86;
+      ctx.fillStyle = rw.ws ? '#fffbeb' : '#ffffff';
+      ctx.fillRect(x + 14, ry, cw - 28, 74);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 14, ry, cw - 28, 74);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#334155';
+      ctx.font = 'bold 17px sans-serif';
+      ctx.fillText(rw.label, x + 28, ry + 30);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.fillText('Rs. ' + fmt2(rw.rate), x + 28, ry + 62);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = headColor;
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText(fmtPct(rw.margin), x + cw - 28, ry + 48);
+    });
+  };
+
+  drawCol(24, 'NON-FILER', '2.5% Adv. Tax', '#b91c1c', '#fff5f5', [
+    { label: 'RETAIL 3%', rate: m.nfRet3, margin: m.nfRet3M },
+    { label: 'RETAIL 4%', rate: m.nfRet4, margin: m.nfRet4M },
+    { label: 'RETAIL 5%', rate: m.nfRet5, margin: m.nfRet5M },
+    { label: 'WS 7% NET', rate: m.nfWs7, margin: m.nfWs7M, ws: true }
+  ]);
+  drawCol(462, 'FILER', '0.5% Adv. Tax', '#15803d', '#f0fdf4', [
+    { label: 'RETAIL 3%', rate: m.fRet3, margin: m.fRet3M },
+    { label: 'RETAIL 4%', rate: m.fRet4, margin: m.fRet4M },
+    { label: 'RETAIL 5%', rate: m.fRet5, margin: m.fRet5M },
+    { label: 'WS 7% NET', rate: m.fWs7, margin: m.fWs7M, ws: true }
+  ]);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#1e3a8a';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('Filer WS Savings: Rs. ' + fmt2(m.wsDiff) + '   •   Rehman Enterprises BR2 - Karachi (TSM Danish Rais)', w / 2, 602);
+
+  canvas.toBlob(async (blob) => {
+    if (!blob) return;
+    const btn = el('btnCopyImg');
+    try {
+      if (navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        btn.textContent = '✅ Image Copied!';
+        setTimeout(() => { btn.textContent = '📷 Share / Save Image'; }, 1600);
+        return;
+      }
+    } catch {}
+    try {
+      const file = new File([blob], 'Mayfair_SKU_' + item.sku + '.png', { type: 'image/png' });
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Mayfair SKU ' + item.sku });
+        return;
+      }
+    } catch {}
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Mayfair_SKU_' + item.sku + '.png';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    btn.textContent = '✅ Image Saved!';
+    setTimeout(() => { btn.textContent = '📷 Share / Save Image'; }, 1600);
+  }, 'image/png');
+});
+
+populateDropdown();
+</script>
+</body>
+</html>`;
+}
+
+function renderPriceStructure() {
+  if (!psRowsState.length) loadPsRows();
+  const tbody = $('priceStructureBody');
+  if (!tbody) return;
+  const hideMargins = localStorage.getItem(PS_HIDE_MARGINS_KEY) === '1';
+  const wrap = $('psTableWrap');
+  if (wrap) {
+    wrap.classList.toggle('ps-hide-margins', hideMargins);
+  }
+  if ($('psThNfWsGroup')) $('psThNfWsGroup').colSpan = hideMargins ? 1 : 2;
+  if ($('psThFilerWsGroup')) $('psThFilerWsGroup').colSpan = hideMargins ? 1 : 3;
+  if ($('btnPsHideMargins')) $('btnPsHideMargins').classList.toggle('btn-primary', hideMargins);
+  if ($('btnPsUnhideMargins')) $('btnPsUnhideMargins').classList.toggle('btn-primary', !hideMargins);
+
+  const q = ($('psSearchInput')?.value || '').trim().toLowerCase();
+  const filtered = psRowsState
+    .map((item, idx) => ({ item, idx }))
+    .filter(({ item }) => !q || item.sku.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q) || item.group.toLowerCase().includes(q) || item.div.toLowerCase().includes(q));
+
+  const fmt2 = (v) => Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtPct = (v) => `${Number(v || 0).toFixed(2)}%`;
+  const visibleColCount = hideMargins ? 16 : 25;
+
+  let html = '';
+  let lastDiv = '';
+  let lastGroup = '';
+  for (const { item, idx } of filtered) {
+    if (item.div !== lastDiv) {
+      lastDiv = item.div;
+      lastGroup = '';
+      html += `<tr class="ps-main-sec-row" data-ps-div="${escapeHtml(item.div)}"><td colspan="${visibleColCount}" style="background:${item.bg || '#e3f2fd'};color:${item.fg || '#0d47a1'};">${escapeHtml(item.divTitle || item.div)}</td></tr>`;
+    }
+    if (item.group !== lastGroup) {
+      lastGroup = item.group;
+      html += `<tr class="ps-sub-grp-row" data-ps-div="${escapeHtml(item.div)}"><td colspan="${visibleColCount}">» ${escapeHtml(item.group)}</td></tr>`;
+    }
+    const m = computePsMetrics(item);
+    html += `
+      <tr class="ps-data-row" data-ps-div="${escapeHtml(item.div)}" data-ps-row-idx="${idx}">
+        <td style="font-weight:800;">${escapeHtml(item.sku)}</td>
+        <td class="ps-desc-cell">${escapeHtml(item.desc)}</td>
+        <td>${fmt2(m.unitMrp)}</td>
+        <td>${Math.round(m.packPcs)}</td>
+        <td style="font-weight:800;">${fmt2(m.totalMrp)}</td>
+        <td><input class="ps-scheme-input" type="number" step="0.01" data-ps-idx="${idx}" data-ps-field="retTO" value="${Number(item.retTO || 0).toFixed(2)}" /></td>
+        <td><input class="ps-scheme-input" type="number" step="0.01" data-ps-idx="${idx}" data-ps-field="wsTO" value="${Number(item.wsTO || 0).toFixed(2)}" /></td>
+        <td style="font-weight:800;">${fmt2(Number(item.displayTP || 0) > 0 ? item.displayTP : (item.isBakery ? psRound2(Number(item.invTPExcl || 0) * 1.22) : psRound2(Number(item.invTPExcl || 0) + Number(item.fixedGst || 0))))}</td>
+        <td>${fmt2(m.nfRet3)}</td>
+        <td>${fmt2(m.nfRet4)}</td>
+        <td>${fmt2(m.nfRet5)}</td>
+        <td class="ps-col-margin ps-nf-margin">${fmtPct(m.nfRet3M)}</td>
+        <td class="ps-col-margin ps-nf-margin">${fmtPct(m.nfRet4M)}</td>
+        <td class="ps-col-margin ps-nf-margin">${fmtPct(m.nfRet5M)}</td>
+        <td>${fmt2(m.fRet3)}</td>
+        <td>${fmt2(m.fRet4)}</td>
+        <td>${fmt2(m.fRet5)}</td>
+        <td class="ps-col-margin ps-f-margin">${fmtPct(m.fRet3M)}</td>
+        <td class="ps-col-margin ps-f-margin">${fmtPct(m.fRet4M)}</td>
+        <td class="ps-col-margin ps-f-margin">${fmtPct(m.fRet5M)}</td>
+        <td>${fmt2(m.nfWs7)}</td>
+        <td class="ps-col-margin ps-nf-ws-margin">${fmtPct(m.nfWs7M)}</td>
+        <td>${fmt2(m.fWs7)}</td>
+        <td class="ps-col-margin ps-f-ws-margin">${fmtPct(m.fWs7M)}</td>
+        <td class="ps-col-margin" style="font-weight:700;">${fmt2(m.wsDiff)}</td>
+      </tr>
+    `;
+  }
+  tbody.innerHTML = html || `<tr><td colspan="${visibleColCount}" style="text-align:center;padding:24px;">Koi matching SKU nahi mila.</td></tr>`;
+
+  tbody.querySelectorAll('.ps-scheme-input').forEach((inp) => {
+    inp.addEventListener('change', (e) => {
+      const idx = Number(e.target.dataset.psIdx);
+      const field = e.target.dataset.psField;
+      if (!psRowsState[idx] || !field) return;
+      psRowsState[idx][field] = Number(e.target.value || 0);
+      savePsRows();
+      renderPriceStructure();
+    });
+  });
+}
+
+function initPriceStructure() {
+  loadPsRows();
+  $('btnOpenPriceStructure')?.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+    $('tab-pricestructure')?.classList.add('active');
+    renderPriceStructure();
+  });
+  $('btnPsBackDash')?.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+    document.querySelector('.tab-btn[data-tab="dashboard"]')?.classList.add('active');
+    $('tab-dashboard')?.classList.add('active');
+  });
+  $('btnPsHideMargins')?.addEventListener('click', () => {
+    localStorage.setItem(PS_HIDE_MARGINS_KEY, '1');
+    renderPriceStructure();
+  });
+  $('btnPsUnhideMargins')?.addEventListener('click', () => {
+    localStorage.setItem(PS_HIDE_MARGINS_KEY, '0');
+    renderPriceStructure();
+  });
+  const copyPsDivisionImage = async (divs, label) => {
+    const table = $('priceStructureTable');
+    if (!table) return;
+    const grid = buildTableGrid(table);
+    const rowIndices = [];
+    const headCount = table.tHead ? Array.from(table.tHead.rows).filter((tr) => tr.offsetParent !== null).length : 0;
+    for (let r = 0; r < headCount; r++) rowIndices.push(r);
+    for (let r = headCount; r < grid.numRows; r++) {
+      const firstCell = grid.matrix[r]?.[0]?.el;
+      const tr = firstCell?.parentElement;
+      if (tr && divs.includes(tr.dataset.psDiv)) rowIndices.push(r);
+    }
+    if (rowIndices.length <= headCount) {
+      showToast(`${label} me koi visible row nahi mili.`);
+      return;
+    }
+    await copyTableRowListAsImage(table, rowIndices, 0, grid.numCols - 1, `${label} HD Image copy ho gayi! (WhatsApp pe Ctrl+V karein)`);
+  };
+  $('btnPsCopyBakBis')?.addEventListener('click', () => copyPsDivisionImage(['BAKERY', 'BISCUITS'], 'BAK + BIS'));
+  $('btnPsCopyConf')?.addEventListener('click', () => copyPsDivisionImage(['CONFECTIONERY'], 'CONF'));
+  $('psSearchInput')?.addEventListener('input', renderPriceStructure);
+  $('btnPsDownloadHtml')?.addEventListener('click', async () => {
+    if (!window.api?.exportPsMobileHtml) return;
+    const htmlContent = buildPsMobileHtmlDocument(psRowsState);
+    const res = await window.api.exportPsMobileHtml(htmlContent);
+    if (res?.canceled) return;
+    if (res?.ok) {
+      pushNotification('success', 'Mobile HTML Saved & Linked', `Price Structure HTML saved: ${res.filePath}`);
+      showToast('Mobile HTML download & link ho gayi! Ab koi bhi change hoga to yeh file auto-update hogi.');
+    } else {
+      showToast(res?.error || 'HTML export failed');
+    }
+  });
+  $('btnPsExportSchemes')?.addEventListener('click', async () => {
+    if (!window.api?.exportPsSchemesExcel) return;
+    const res = await window.api.exportPsSchemesExcel(psRowsState);
+    if (res?.canceled) return;
+    if (res?.ok) showToast(`Scheme Excel download ho gayi (${res.count} SKUs)!`);
+    else showToast(res?.error || 'Excel export failed');
+  });
+  $('btnPsImportSchemes')?.addEventListener('click', async () => {
+    if (!window.api?.importPsSchemesExcel) return;
+    const res = await window.api.importPsSchemesExcel();
+    if (res?.canceled) return;
+    if (!res?.ok) {
+      showToast(res?.error || 'Excel upload failed');
+      return;
+    }
+    const map = new Map(res.updates.map((u) => [String(u.sku).trim().toUpperCase(), u]));
+    let updatedCount = 0;
+    psRowsState.forEach((row) => {
+      const hit = map.get(String(row.sku || '').trim().toUpperCase());
+      if (hit) {
+        if (Number.isFinite(hit.retTO)) row.retTO = hit.retTO;
+        if (Number.isFinite(hit.wsTO)) row.wsTO = hit.wsTO;
+        updatedCount++;
+      }
+    });
+    savePsRows();
+    renderPriceStructure();
+    pushNotification('success', 'Price Structure Schemes Updated', `${updatedCount} SKUs updated from ${res.fileName}`);
+    showToast(`${updatedCount} SKUs ki Retail/WS Schemes update ho gayin!`);
+  });
+  $('btnPsResetSchemes')?.addEventListener('click', () => {
+    psRowsState.forEach((r) => { r.retTO = 0; r.wsTO = 0; });
+    savePsRows();
+    renderPriceStructure();
+    showToast('Tamam SKUs ki Retail aur WS Scheme reset ho kar 0.00 ho gayi hain!');
+  });
+  let psEditingIdx = -1;
+  let psCtxTargetIdx = -1;
+  let psBaseTpManuallyEdited = false;
+
+  const populatePsGroupDropdown = (selectedGroup = '') => {
+    const div = $('psNewDiv')?.value || 'BISCUITS';
+    const sel = $('psNewGroupSelect');
+    const customInp = $('psNewGroupCustom');
+    if (!sel) return;
+    const seen = new Set();
+    const groups = [];
+    psRowsState.forEach((r) => {
+      if (r.div === div && r.group && !seen.has(r.group)) {
+        seen.add(r.group);
+        groups.push(r.group);
+      }
+    });
+    sel.innerHTML = groups.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('') +
+      '<option value="__NEW__">+ Add New Group...</option>';
+    if (selectedGroup && groups.includes(selectedGroup)) {
+      sel.value = selectedGroup;
+    }
+    if (customInp) {
+      customInp.value = '';
+      customInp.classList.toggle('hidden', sel.value !== '__NEW__');
+    }
+  };
+
+  const autoCalcBaseTpInModal = () => {
+    if (psBaseTpManuallyEdited) return;
+    const div = $('psNewDiv')?.value || 'BISCUITS';
+    const invExcl = Number($('psNewInvTpExcl')?.value || 0);
+    const fixedGst = Number($('psNewFixedGst')?.value || 0);
+    if (invExcl <= 0) return;
+    const autoTp = div === 'BAKERY' ? psRound2(invExcl * 1.22) : psRound2(invExcl + fixedGst);
+    if ($('psNewBaseTp')) $('psNewBaseTp').value = autoTp.toFixed(2);
+  };
+
+  const openPsSkuModal = (editIdx = -1) => {
+    psEditingIdx = editIdx;
+    const item = editIdx >= 0 ? psRowsState[editIdx] : null;
+    if ($('psModalTitle')) $('psModalTitle').textContent = item ? `Edit SKU: ${item.sku}` : '+ ADD NEW SKU (Price Structure)';
+    if ($('psModalSub')) $('psModalSub').textContent = item ? 'SKU ki details update karein — rates aur margins automatic recalculate honge' : 'Naya SKU add karein — S&D Pro Tax Engine aur Net Margin automatic calculate hoga';
+    if ($('btnSavePsNewSku')) $('btnSavePsNewSku').textContent = item ? 'Update SKU' : 'Save SKU to Price Structure';
+
+    if ($('psNewDiv')) $('psNewDiv').value = item ? item.div : 'BISCUITS';
+    populatePsGroupDropdown(item ? item.group : '');
+    if ($('psNewSku')) $('psNewSku').value = item ? item.sku : '';
+    if ($('psNewDesc')) $('psNewDesc').value = item ? item.desc : '';
+    if ($('psNewUnitMrp')) $('psNewUnitMrp').value = item ? Number(item.customUnitMRP || 0) : 0;
+    if ($('psNewPackPcs')) $('psNewPackPcs').value = item ? Number(item.customPackPcs || 0) : 0;
+    if ($('psNewRetSchem')) $('psNewRetSchem').value = item ? Number(item.retTO || 0) : 0;
+    if ($('psNewWsSchem')) $('psNewWsSchem').value = item ? Number(item.wsTO || 0) : 0;
+    if ($('psNewBaseTp')) $('psNewBaseTp').value = item ? Number(item.displayTP || 0) : '';
+    if ($('psNewInvTpExcl')) $('psNewInvTpExcl').value = item ? Number(item.invTPExcl || 0) : '';
+    if ($('psNewFixedGst')) $('psNewFixedGst').value = item ? Number(item.fixedGst || 0) : '';
+    psBaseTpManuallyEdited = !!(item && Number(item.displayTP || 0) > 0);
+    if (!psBaseTpManuallyEdited) autoCalcBaseTpInModal();
+    $('psAddSkuModal')?.classList.remove('hidden');
+  };
+
+  $('psNewDiv')?.addEventListener('change', () => {
+    populatePsGroupDropdown();
+    autoCalcBaseTpInModal();
+  });
+  $('psNewInvTpExcl')?.addEventListener('input', autoCalcBaseTpInModal);
+  $('psNewFixedGst')?.addEventListener('input', autoCalcBaseTpInModal);
+  $('psNewBaseTp')?.addEventListener('input', () => {
+    const val = ($('psNewBaseTp')?.value || '').trim();
+    psBaseTpManuallyEdited = val !== '' && Number(val) > 0;
+  });
+  $('psNewGroupSelect')?.addEventListener('change', () => {
+    const isNew = $('psNewGroupSelect')?.value === '__NEW__';
+    $('psNewGroupCustom')?.classList.toggle('hidden', !isNew);
+    if (isNew) $('psNewGroupCustom')?.focus();
+  });
+  $('btnPsAddSku')?.addEventListener('click', () => openPsSkuModal(-1));
+  $('btnClosePsAddModal')?.addEventListener('click', () => $('psAddSkuModal')?.classList.add('hidden'));
+  $('psAddSkuBackdrop')?.addEventListener('click', () => $('psAddSkuModal')?.classList.add('hidden'));
+
+  // Right-click context menu on Price Structure SKU rows
+  const psCtxMenu = $('psContextMenu');
+  const hidePsCtxMenu = () => psCtxMenu?.classList.add('hidden');
+  $('priceStructureBody')?.addEventListener('contextmenu', (e) => {
+    const tr = e.target.closest('tr.ps-data-row');
+    if (!tr || !psCtxMenu) return;
+    e.preventDefault();
+    psCtxTargetIdx = Number(tr.dataset.psRowIdx);
+    if (!Number.isFinite(psCtxTargetIdx) || !psRowsState[psCtxTargetIdx]) return;
+    psCtxMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 190)}px`;
+    psCtxMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 100)}px`;
+    psCtxMenu.classList.remove('hidden');
+  });
+  document.addEventListener('click', (e) => {
+    if (psCtxMenu && !psCtxMenu.contains(e.target)) hidePsCtxMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hidePsCtxMenu();
+  });
+  $('psCtxEditBtn')?.addEventListener('click', () => {
+    hidePsCtxMenu();
+    if (psCtxTargetIdx >= 0 && psRowsState[psCtxTargetIdx]) openPsSkuModal(psCtxTargetIdx);
+  });
+  $('psCtxDeleteBtn')?.addEventListener('click', () => {
+    hidePsCtxMenu();
+    if (psCtxTargetIdx >= 0 && psRowsState[psCtxTargetIdx]) {
+      const removed = psRowsState.splice(psCtxTargetIdx, 1)[0];
+      psCtxTargetIdx = -1;
+      savePsRows();
+      renderPriceStructure();
+      showToast(`SKU ${removed.sku} delete ho gaya!`);
+    }
+  });
+
+  $('btnSavePsNewSku')?.addEventListener('click', () => {
+    const div = $('psNewDiv')?.value || 'BISCUITS';
+    const divMeta = {
+      BAKERY: { divTitle: '1. BAKERY DIVISION', bg: '#e3f2fd', fg: '#0d47a1', isBakery: true },
+      BISCUITS: { divTitle: '2. BISCUITS DIVISION', bg: '#fff3e0', fg: '#e65100', isBakery: false },
+      CONFECTIONERY: { divTitle: '3. CONFECTIONERY DIVISION', bg: '#e8f5e9', fg: '#1b5e20', isBakery: false }
+    }[div];
+    const selVal = $('psNewGroupSelect')?.value || '';
+    const groupName = selVal === '__NEW__'
+      ? ($('psNewGroupCustom')?.value || '').trim()
+      : selVal.trim();
+    if (!groupName) {
+      showToast('Group Name select karein ya naya group likhein!');
+      return;
+    }
+    const sku = ($('psNewSku')?.value || '').trim();
+    const desc = ($('psNewDesc')?.value || '').trim();
+    if (!sku || !desc) {
+      showToast('SKU Code aur Description lazmi likhein!');
+      return;
+    }
+    const invTPExcl = Number($('psNewInvTpExcl')?.value || 0);
+    const fixedGst = Number($('psNewFixedGst')?.value || 0);
+    let displayTP = Number($('psNewBaseTp')?.value || 0);
+    if (displayTP <= 0 && invTPExcl > 0) {
+      displayTP = divMeta.isBakery ? psRound2(invTPExcl * 1.22) : psRound2(invTPExcl + fixedGst);
+    }
+    const newItem = {
+      div,
+      divTitle: divMeta.divTitle,
+      bg: divMeta.bg,
+      fg: divMeta.fg,
+      group: groupName,
+      sku,
+      desc,
+      wt: '',
+      retTO: Number($('psNewRetSchem')?.value || 0),
+      wsTO: Number($('psNewWsSchem')?.value || 0),
+      displayTP,
+      invTPExcl,
+      fixedGst,
+      isBakery: divMeta.isBakery,
+      customUnitMRP: Number($('psNewUnitMrp')?.value || 0),
+      customPackPcs: Number($('psNewPackPcs')?.value || 0)
+    };
+    if (psEditingIdx >= 0 && psRowsState[psEditingIdx]) {
+      const oldItem = psRowsState[psEditingIdx];
+      if (oldItem.div === div && oldItem.group === groupName) {
+        psRowsState[psEditingIdx] = newItem;
+      } else {
+        psRowsState.splice(psEditingIdx, 1);
+        let insertIdx = -1;
+        for (let i = psRowsState.length - 1; i >= 0; i--) {
+          if (psRowsState[i].div === div && psRowsState[i].group === groupName) { insertIdx = i; break; }
+        }
+        if (insertIdx < 0) insertIdx = psRowsState.map((r) => r.div).lastIndexOf(div);
+        if (insertIdx >= 0) psRowsState.splice(insertIdx + 1, 0, newItem);
+        else psRowsState.push(newItem);
+      }
+      showToast(`SKU ${sku} update ho gaya!`);
+    } else {
+      let insertIdx = -1;
+      for (let i = psRowsState.length - 1; i >= 0; i--) {
+        if (psRowsState[i].div === div && psRowsState[i].group === groupName) { insertIdx = i; break; }
+      }
+      if (insertIdx < 0) insertIdx = psRowsState.map((r) => r.div).lastIndexOf(div);
+      if (insertIdx >= 0) psRowsState.splice(insertIdx + 1, 0, newItem);
+      else psRowsState.push(newItem);
+      showToast(`SKU ${sku} (${groupName}) Price Structure mein add ho gaya!`);
+    }
+    psEditingIdx = -1;
+    savePsRows();
+    renderPriceStructure();
+    $('psAddSkuModal')?.classList.add('hidden');
+  });
+}
+
+
+// =======================================================
+// FIREBASE CENTRALIZED REALTIME SYNC ENGINE
+// =======================================================
+const FB_CLIENT_ID = 'pc_' + Math.random().toString(36).slice(2, 10);
+let fbConfig = { dbUrl: '', authSecret: '', roomKey: 'rehman_br2_karachi', deviceName: 'PC-1', lastSyncAt: 0 };
+let fbEventSource = null;
+let fbPushTimer = null;
+let fbIsApplyingRemote = false;
+
+function setCloudSyncBadge(mode, text) {
+  const btn = $('btnCloudSync');
+  if (!btn) return;
+  btn.textContent = text;
+  btn.style.background = '';
+  btn.style.color = '';
+  btn.style.borderColor = '';
+  if (mode === 'synced') {
+    btn.style.background = '#15803d';
+    btn.style.color = '#fff';
+  } else if (mode === 'syncing') {
+    btn.style.background = '#1d4ed8';
+    btn.style.color = '#fff';
+  } else if (mode === 'error') {
+    btn.style.background = '#b91c1c';
+    btn.style.color = '#fff';
+  }
+}
+
+function buildFbEndpoint(node) {
+  const base = String(fbConfig.dbUrl || '').trim().replace(/\/+$/, '');
+  if (!base) return '';
+  const room = String(fbConfig.roomKey || 'rehman_br2_karachi').trim() || 'rehman_br2_karachi';
+  const auth = fbConfig.authSecret ? `?auth=${encodeURIComponent(fbConfig.authSecret)}` : '';
+  return `${base}/mayfair_sync/${encodeURIComponent(room)}/${node}.json${auth}`;
+}
+
+function collectCloudPayload(reason = 'Update') {
+  const readJson = (k, fallback) => {
+    try { return JSON.parse(localStorage.getItem(k) || 'null') ?? fallback; } catch { return fallback; }
+  };
+  return {
+    meta: {
+      updatedAt: Date.now(),
+      clientId: FB_CLIENT_ID,
+      deviceName: fbConfig.deviceName || 'PC',
+      reason
+    },
+    bookingData: state.bookingData || null,
+    tsoMapping: state.tsoMapping || {},
+    settings: state.settings || { workingDays: 27, dayPassed: 7 },
+    psRowsState: psRowsState || [],
+    stockMap: readJson(STOCK_MAP_STORAGE_KEY, {}),
+    stockOrder: readJson(STOCK_ORDER_STORAGE_KEY, {}),
+    stockHide: readJson(STOCK_HIDE_STORAGE_KEY, []),
+    customBrandDiv: readJson(CUSTOM_BRAND_DIV_STORAGE_KEY, {}),
+    portalsPin: getPortalsPin()
+  };
+}
+
+async function applyCloudPayload(payload, fromDevice = 'Another PC') {
+  if (!payload || typeof payload !== 'object') return;
+  fbIsApplyingRemote = true;
+  try {
+    if (payload.bookingData) state.bookingData = payload.bookingData;
+    if (payload.tsoMapping) state.tsoMapping = payload.tsoMapping;
+    if (payload.settings) state.settings = payload.settings;
+    if (Array.isArray(payload.psRowsState) && payload.psRowsState.length) {
+      psRowsState = payload.psRowsState;
+      localStorage.setItem(PS_STORAGE_KEY, JSON.stringify(psRowsState));
+      try { window.api?.syncPsMobileHtml?.(buildPsMobileHtmlDocument(psRowsState)); } catch {}
+    }
+    if (payload.stockMap) localStorage.setItem(STOCK_MAP_STORAGE_KEY, JSON.stringify(payload.stockMap));
+    if (payload.stockOrder) localStorage.setItem(STOCK_ORDER_STORAGE_KEY, JSON.stringify(payload.stockOrder));
+    if (payload.stockHide) localStorage.setItem(STOCK_HIDE_STORAGE_KEY, JSON.stringify(payload.stockHide));
+    if (payload.customBrandDiv) localStorage.setItem(CUSTOM_BRAND_DIV_STORAGE_KEY, JSON.stringify(payload.customBrandDiv));
+    if (payload.portalsPin) localStorage.setItem(PORTALS_PIN_STORAGE_KEY, String(payload.portalsPin));
+
+    await window.api?.applyCloudBookingData?.({
+      bookingData: payload.bookingData,
+      tsoMapping: payload.tsoMapping,
+      settings: payload.settings
+    });
+
+    if ($('inputWorkingDays') && state.settings) $('inputWorkingDays').value = state.settings.workingDays;
+    if ($('inputDayPassed') && state.settings) $('inputDayPassed').value = state.settings.dayPassed;
+    if ($('fileBadge') && state.bookingData) $('fileBadge').textContent = state.bookingData.fileName;
+
+    populateDropdowns();
+    renderDashboard();
+    renderBrandTracker();
+    renderDsrLeaderboard();
+    renderZeroPurchaseReport();
+    renderKpiReport();
+    renderTodayPlan();
+    renderStockReport();
+    renderPriceStructure();
+
+    const ts = Number(payload.meta?.updatedAt || Date.now());
+    fbConfig.lastSyncAt = ts;
+    await window.api?.saveFirebaseConfig?.({ lastSyncAt: ts });
+    pushNotification('info', 'Cloud Sync Updated', `Centralized data synced from ${fromDevice}`);
+    showToast(`☁️ ${fromDevice} se latest update sync ho gaya!`);
+  } finally {
+    fbIsApplyingRemote = false;
+  }
+}
+
+async function compressStringToBase64(str) {
+  const blob = new Blob([str], { type: 'text/plain;charset=utf-8' });
+  const cs = new CompressionStream('gzip');
+  const compressedStream = blob.stream().pipeThrough(cs);
+  const buf = await new Response(compressedStream).arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+  }
+  return btoa(bin);
+}
+
+async function decompressBase64ToString(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const ds = new DecompressionStream('gzip');
+  const decompressedStream = new Blob([bytes]).stream().pipeThrough(ds);
+  return await new Response(decompressedStream).text();
+}
+
+async function pushToFirebase(reason = 'Auto Sync') {
+  if (!fbConfig.dbUrl || fbIsApplyingRemote) return false;
+  const stateUrl = buildFbEndpoint('state');
+  const metaUrl = buildFbEndpoint('meta');
+  if (!stateUrl || !metaUrl) return false;
+  setCloudSyncBadge('syncing', '🔄 Syncing...');
+  try {
+    const payload = collectCloudPayload(reason);
+    const jsonStr = JSON.stringify(payload);
+    const compressedB64 = await compressStringToBase64(jsonStr);
+    const CHUNK_SIZE = 500000;
+    const chunks = [];
+    for (let i = 0; i < compressedB64.length; i += CHUNK_SIZE) {
+      chunks.push(compressedB64.slice(i, i + CHUNK_SIZE));
+    }
+
+    for (let idx = 0; idx < chunks.length; idx++) {
+      const chunkUrl = buildFbEndpoint(`chunks/${idx}`);
+      const cRes = await fetch(chunkUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(chunks[idx])
+      });
+      if (!cRes.ok) {
+        const errTxt = await cRes.text().catch(() => '');
+        throw new Error(`Chunk ${idx} HTTP ${cRes.status}${errTxt ? ': ' + errTxt.slice(0, 120) : ''}`);
+      }
+    }
+
+    const res1 = await fetch(stateUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        meta: payload.meta,
+        compressed: true,
+        chunkCount: chunks.length
+      })
+    });
+    if (!res1.ok) {
+      const errTxt = await res1.text().catch(() => '');
+      throw new Error(`HTTP ${res1.status}${errTxt ? ': ' + errTxt.slice(0, 120) : ''}`);
+    }
+    const res2 = await fetch(metaUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload.meta)
+    });
+    if (!res2.ok) {
+      const errTxt = await res2.text().catch(() => '');
+      throw new Error(`HTTP ${res2.status}${errTxt ? ': ' + errTxt.slice(0, 120) : ''}`);
+    }
+    fbConfig.lastSyncAt = payload.meta.updatedAt;
+    await window.api?.saveFirebaseConfig?.({ lastSyncAt: fbConfig.lastSyncAt });
+    setCloudSyncBadge('synced', '☁️ Synced');
+    if ($('fbStatusBox')) $('fbStatusBox').textContent = `Status: Synced (${new Date(fbConfig.lastSyncAt).toLocaleTimeString()})`;
+    return true;
+  } catch (err) {
+    setCloudSyncBadge('error', '⚠️ Cloud Err');
+    if ($('fbStatusBox')) $('fbStatusBox').textContent = `Error: ${err.message}`;
+    return false;
+  }
+}
+
+function scheduleFirebasePush(reason = 'Update') {
+  if (!fbConfig.dbUrl || fbIsApplyingRemote) return;
+  clearTimeout(fbPushTimer);
+  fbPushTimer = setTimeout(() => { pushToFirebase(reason); }, 300);
+}
+
+async function pullFromFirebase(force = false) {
+  if (!fbConfig.dbUrl) return false;
+  const metaUrl = buildFbEndpoint('meta');
+  const stateUrl = buildFbEndpoint('state');
+  if (!metaUrl || !stateUrl) return false;
+  setCloudSyncBadge('syncing', '🔄 Checking...');
+  try {
+    const mRes = await fetch(metaUrl);
+    if (!mRes.ok) throw new Error(`HTTP ${mRes.status}`);
+    const meta = await mRes.json();
+    if (!meta || !meta.updatedAt) {
+      if (force) showToast('Cloud par abhi koi data nahi hai — pehle Push Now karein.');
+      setCloudSyncBadge('synced', '☁️ Connected');
+      return false;
+    }
+    if (!force && Number(meta.updatedAt) <= Number(fbConfig.lastSyncAt || 0)) {
+      setCloudSyncBadge('synced', '☁️ Synced');
+      return false;
+    }
+    const sRes = await fetch(stateUrl);
+    if (!sRes.ok) {
+      const errTxt = await sRes.text().catch(() => '');
+      throw new Error(`HTTP ${sRes.status}${errTxt ? ': ' + errTxt.slice(0, 120) : ''}`);
+    }
+    const rawCloud = await sRes.json();
+    let cloudPayload = rawCloud;
+    if (rawCloud && rawCloud.compressed && Number(rawCloud.chunkCount) > 0) {
+      const chunkPromises = [];
+      for (let idx = 0; idx < Number(rawCloud.chunkCount); idx++) {
+        chunkPromises.push(fetch(buildFbEndpoint(`chunks/${idx}`)).then((r) => {
+          if (!r.ok) throw new Error(`Chunk ${idx} HTTP ${r.status}`);
+          return r.json();
+        }));
+      }
+      const chunkParts = await Promise.all(chunkPromises);
+      const fullJson = await decompressBase64ToString(chunkParts.join(''));
+      cloudPayload = JSON.parse(fullJson);
+    } else if (rawCloud && typeof rawCloud.jsonBlob === 'string') {
+      cloudPayload = JSON.parse(rawCloud.jsonBlob);
+    }
+    await applyCloudPayload(cloudPayload, meta.deviceName || 'Another PC');
+    setCloudSyncBadge('synced', '☁️ Synced');
+    if ($('fbStatusBox')) $('fbStatusBox').textContent = `Status: Synced from ${meta.deviceName || 'Cloud'}`;
+    return true;
+  } catch (err) {
+    setCloudSyncBadge('error', '⚠️ Cloud Err');
+    if ($('fbStatusBox')) $('fbStatusBox').textContent = `Error: ${err.message}`;
+    return false;
+  }
+}
+
+function startFirebaseRealtimeListener() {
+  if (fbEventSource) {
+    try { fbEventSource.close(); } catch {}
+    fbEventSource = null;
+  }
+  if (!fbConfig.dbUrl) {
+    setCloudSyncBadge('off', '☁️ Cloud: Off');
+    return;
+  }
+  const metaUrl = buildFbEndpoint('meta');
+  try {
+    fbEventSource = new EventSource(metaUrl);
+    const handleMeta = async (ev) => {
+      try {
+        const parsed = JSON.parse(ev.data || '{}');
+        const meta = parsed?.data !== undefined ? parsed.data : parsed;
+        if (!meta || !meta.updatedAt) return;
+        if (meta.clientId === FB_CLIENT_ID) return;
+        if (Number(meta.updatedAt) > Number(fbConfig.lastSyncAt || 0)) {
+          await pullFromFirebase(true);
+        }
+      } catch {}
+    };
+    fbEventSource.addEventListener('put', handleMeta);
+    fbEventSource.addEventListener('patch', handleMeta);
+    fbEventSource.onerror = () => {
+      setCloudSyncBadge('error', '⚠️ Reconnecting');
+    };
+  } catch {}
+}
+
+async function initFirebaseSync() {
+  if (!window.api?.getFirebaseConfig) return;
+  fbConfig = await window.api.getFirebaseConfig();
+  if ($('fbDbUrl')) $('fbDbUrl').value = fbConfig.dbUrl || '';
+  if ($('fbRoomKey')) $('fbRoomKey').value = fbConfig.roomKey || 'rehman_br2_karachi';
+  if ($('fbDeviceName')) $('fbDeviceName').value = fbConfig.deviceName || 'PC-1';
+  if ($('fbAuthSecret')) $('fbAuthSecret').value = fbConfig.authSecret || '';
+
+  $('btnCloudSync')?.addEventListener('click', () => {
+    $('firebaseSyncModal')?.classList.remove('hidden');
+  });
+  $('btnCloseFirebaseModal')?.addEventListener('click', () => {
+    $('firebaseSyncModal')?.classList.add('hidden');
+  });
+  $('btnFbSaveConnect')?.addEventListener('click', async () => {
+    const res = await window.api.saveFirebaseConfig({
+      dbUrl: $('fbDbUrl')?.value || '',
+      roomKey: $('fbRoomKey')?.value || 'rehman_br2_karachi',
+      deviceName: $('fbDeviceName')?.value || 'PC-1',
+      authSecret: $('fbAuthSecret')?.value || ''
+    });
+    if (!res?.ok) return showToast(res?.error || 'Failed to save Firebase config');
+    fbConfig = res.config;
+    if (!fbConfig.dbUrl) {
+      startFirebaseRealtimeListener();
+      return showToast('Firebase URL empty hai.');
+    }
+    const pulled = await pullFromFirebase(false);
+    if (!pulled) await pushToFirebase('Initial Cloud Sync');
+    startFirebaseRealtimeListener();
+    showToast('☁️ Firebase Cloud Sync connected!');
+  });
+  $('btnFbPushNow')?.addEventListener('click', async () => {
+    const ok = await pushToFirebase('Manual Push');
+    if (ok) showToast('⬆️ Tamam data Firebase Cloud par upload ho gaya!');
+  });
+  $('btnFbPullNow')?.addEventListener('click', async () => {
+    const ok = await pullFromFirebase(true);
+    if (ok) showToast('⬇️ Firebase Cloud se latest data download ho gaya!');
+  });
+  $('btnFbDisconnect')?.addEventListener('click', async () => {
+    const res = await window.api.saveFirebaseConfig({ dbUrl: '' });
+    if (res?.ok) fbConfig = res.config;
+    startFirebaseRealtimeListener();
+    if ($('fbDbUrl')) $('fbDbUrl').value = '';
+    if ($('fbStatusBox')) $('fbStatusBox').textContent = 'Status: Disconnected';
+    showToast('Cloud Sync disconnect ho gaya.');
+  });
+
+  if (fbConfig.dbUrl) {
+    const pulled = await pullFromFirebase(false);
+    if (!pulled && Number(fbConfig.lastSyncAt || 0) === 0) {
+      await pushToFirebase('Initial Auto Sync');
+    }
+    startFirebaseRealtimeListener();
+    setInterval(() => { if (fbConfig.dbUrl && !fbIsApplyingRemote) pullFromFirebase(false); }, 15000);
+  } else {
+    setCloudSyncBadge('off', '☁️ Cloud: Off');
+  }
+}
+
+
+async function initAutoSchedule() {
+  if (!window.api?.getAutoScheduleConfig) return;
+  const cfg = await window.api.getAutoScheduleConfig();
+  if ($('schedEnabled')) $('schedEnabled').checked = Boolean(cfg.enabled);
+  if ($('schedRunInTray')) $('schedRunInTray').checked = cfg.runInTray !== false;
+  if ($('schedStartWithWin')) $('schedStartWithWin').checked = Boolean(cfg.startWithWindows);
+  if ($('schedTime1')) $('schedTime1').value = cfg.times?.[0] || '09:00';
+  if ($('schedTime2')) $('schedTime2').value = cfg.times?.[1] || '14:00';
+  if ($('schedTime3')) $('schedTime3').value = cfg.times?.[2] || '19:00';
+  if ($('schedStatusText')) {
+    $('schedStatusText').textContent = cfg.enabled
+      ? `Active (${(cfg.times || []).join(', ')})`
+      : 'Schedule Paused';
+  }
+
+  $('btnSaveAutoSchedule')?.addEventListener('click', async () => {
+    const times = [$('schedTime1')?.value, $('schedTime2')?.value, $('schedTime3')?.value].filter(Boolean);
+    const res = await window.api.saveAutoScheduleConfig({
+      enabled: Boolean($('schedEnabled')?.checked),
+      runInTray: Boolean($('schedRunInTray')?.checked),
+      startWithWindows: Boolean($('schedStartWithWin')?.checked),
+      times
+    });
+    if (res?.ok) {
+      if ($('schedStatusText')) {
+        $('schedStatusText').textContent = res.config.enabled
+          ? `Active (${res.config.times.join(', ')})`
+          : 'Schedule Paused';
+      }
+      showToast('⏰ Auto-Schedule save ho gaya!');
+    }
+  });
+
+  window.api.onScheduledAutoSync?.(async (info) => {
+    try {
+      if (window.api?.scanWatchFolder) {
+        const res = await window.api.scanWatchFolder();
+        if (res && !res.canceled && res.ok) applyFetchedData(res);
+      }
+      await pushToFirebase(`Scheduled Sync (${info?.time || 'Auto'})`);
+      pushNotification('info', 'Scheduled Auto-Sync', `Background sync completed at ${info?.time || ''}`);
+    } catch {}
+  });
+}
+
+async function copyHtmlTableToClipboard(tableEl, btnEl) {
+  if (!tableEl) return;
+  const rows = [];
+  const collect = (section) => {
+    if (!section) return;
+    Array.from(section.querySelectorAll('tr')).forEach((tr) => {
+      if (getComputedStyle(tr).display === 'none') return;
+      const cells = Array.from(tr.children).map((td) =>
+        String(td.innerText || td.textContent || '').replace(/[\r\n\t]+/g, ' ').trim()
+      );
+      if (cells.some((c) => c !== '')) rows.push(cells.join('\t'));
+    });
+  };
+  collect(tableEl.querySelector('thead'));
+  collect(tableEl.querySelector('tbody'));
+  collect(tableEl.querySelector('tfoot'));
+
+  if (rows.length === 0) {
+    showToast('Copy karne ke liye koi table data nahi hai.');
+    return;
+  }
+  const tsv = rows.join('\n');
+  try {
+    await navigator.clipboard.writeText(tsv);
+  } catch (_) {
+    const ta = document.createElement('textarea');
+    ta.value = tsv;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  if (btnEl) {
+    const prev = btnEl.textContent;
+    btnEl.textContent = `Copied (${rows.length})`;
+    setTimeout(() => { btnEl.textContent = prev; }, 2000);
+  }
+  showToast(`Table clipboard par copy ho gaya (${rows.length} rows)!`);
+}
+
+function initUniversalCopyTableButtons() {
+  $('btnZeroCopyDsr')?.addEventListener('click', () => copyHtmlTableToClipboard($('zeroDsrTable'), $('btnZeroCopyDsr')));
+  $('btnZeroCopyBrand')?.addEventListener('click', () => copyHtmlTableToClipboard($('zeroBrandTable'), $('btnZeroCopyBrand')));
+
+  const targetIds = [
+    'dashTopBrandsTable',
+    'brandTable',
+    'dsrSummaryTable',
+    'dsrDivisionTable',
+    'skuTable',
+    'kpiReportTable',
+    'tpTsePlanTable',
+    'todayPlanTable',
+    'stockReportTable',
+    'stockMissingTable'
+  ];
+
+  targetIds.forEach((tid) => {
+    const tbl = $(tid);
+    if (!tbl || tbl.dataset.copyBtnInjected) return;
+    tbl.dataset.copyBtnInjected = '1';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary btn-sm';
+    btn.textContent = 'Copy Table';
+    btn.addEventListener('click', () => copyHtmlTableToClipboard(tbl, btn));
+
+    const panelCard = tbl.closest('.zp-panel-card');
+    const panelTitle = panelCard ? panelCard.querySelector('.zp-panel-title') : null;
+    if (panelTitle) {
+      btn.style.cssText = 'padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3); margin-left: auto;';
+      panelTitle.appendChild(btn);
+      return;
+    }
+
+    const card = tbl.closest('.card, .table-card, .dsr-table-card, .tp-card') || tbl.parentElement;
+    const header = card ? card.querySelector('.card-header, .card-head, .table-card-head, .kpi-header, .tp-card-head') : null;
+    if (header) {
+      btn.style.cssText = 'padding: 4px 10px; font-size: 11px; margin-left: auto;';
+      header.appendChild(btn);
+      return;
+    }
+
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display: flex; justify-content: flex-end; margin-bottom: 6px;';
+    btn.style.cssText = 'padding: 4px 10px; font-size: 11px;';
+    bar.appendChild(btn);
+    const wrap = tbl.parentElement;
+    if (wrap && wrap.parentElement) {
+      wrap.parentElement.insertBefore(bar, wrap);
+    }
+  });
+}
+
