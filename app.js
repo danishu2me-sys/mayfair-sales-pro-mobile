@@ -3781,7 +3781,7 @@ function buildTableGrid(table) {
   }
 
   const maxCols = matrix.reduce((m, row) => Math.max(m, row ? row.length : 0), 0);
-  return { matrix, cells, elToCoord, numRows: rows.length, numCols: maxCols };
+  return { matrix, cells, elToCoord, rows, numRows: rows.length, numCols: maxCols };
 }
 
 function clearExcelSelectionVisuals() {
@@ -6893,31 +6893,24 @@ window.__showSmartImageModal = showSmartImageModal;
 
 async function smartCopyTableAsImage(table, btnEl) {
   if (!table) return;
-  const allTrs = Array.from(table.querySelectorAll('tr'));
-  const isRowVisible = (tr) => {
-    const cs = getComputedStyle(tr);
-    return cs.display !== 'none' && cs.visibility !== 'hidden';
-  };
-
+  const grid = buildTableGrid(table);
   const headIndices = [];
   const bodyIndices = [];
   const footIndices = [];
-  allTrs.forEach((tr, idx) => {
-    if (!isRowVisible(tr)) return;
+  (grid.rows || []).forEach((tr, idx) => {
     const parentTag = tr.parentElement?.tagName;
     if (parentTag === 'THEAD') headIndices.push(idx);
     else if (parentTag === 'TFOOT') footIndices.push(idx);
     else bodyIndices.push(idx);
   });
 
-  if (bodyIndices.length === 0 && headIndices.length === 0) {
+  if ((bodyIndices.length === 0 && headIndices.length === 0) || grid.numCols <= 0) {
     showToast('Copy karne ke liye table me data nahi hai.');
     return;
   }
 
-  const grid = buildTableGrid(table);
   const c1 = 0;
-  const c2 = Math.max(0, grid.cols - 1);
+  const c2 = Math.max(0, grid.numCols - 1);
   const allIndices = [...headIndices, ...bodyIndices, ...footIndices];
 
   const prevText = btnEl ? btnEl.textContent : '';
