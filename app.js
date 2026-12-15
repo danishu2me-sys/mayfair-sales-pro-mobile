@@ -3021,6 +3021,16 @@ function readPortalInputsIntoState() {
 
 async function saveAndOpenPortal(portalKey) {
   readPortalInputsIntoState();
+  if (window.api?.isMobileWeb) {
+    const cfgKey = portalKey === 'dss_lm' ? 'dss' : (portalKey || 'snd');
+    const customUrl = (state.portals?.[cfgKey]?.url || '').trim();
+    const targetUrl = customUrl || (cfgKey === 'dss'
+      ? 'https://mayfair.sndpro.app:1163/DSS/Presentation/Login.aspx'
+      : 'https://mayfair.sndpro.app:1132/Mayfair/Default.aspx');
+    window.open(targetUrl, '_blank', 'noopener');
+    window.api.savePortalsConfig(state.portals).catch(() => {});
+    return;
+  }
   const saved = await window.api.savePortalsConfig(state.portals);
   if (saved.ok && saved.portals) state.portals = saved.portals;
   await window.api.openPortalWindow({ portalKey });

@@ -84,7 +84,14 @@
       };
       const settings = lsGet('mf_mobile_settings', { theme: 'dark', fontSize: 13 });
       const tsoMapping = (await idbGet('tsoMapping')) || lsGet('mf_mobile_tsoMapping', {});
-      const portals = lsGet('mf_mobile_portals', { lastReportSync: {}, watchFolder: '' });
+      const portals = lsGet('mf_mobile_portals', {
+        snd: { url: 'https://mayfair.sndpro.app:1132/Mayfair/Default.aspx', distributorId: '', userId: '', password: '' },
+        dss: { url: 'https://mayfair.sndpro.app:1163/DSS/Presentation/Login.aspx', userId: '', password: '' },
+        lastReportSync: {},
+        watchFolder: ''
+      });
+      if (!portals.snd) portals.snd = { url: 'https://mayfair.sndpro.app:1132/Mayfair/Default.aspx', distributorId: '', userId: '', password: '' };
+      if (!portals.dss || !portals.dss.url) portals.dss = { ...(portals.dss || {}), url: 'https://mayfair.sndpro.app:1163/DSS/Presentation/Login.aspx' };
       const autoSchedule = lsGet('mf_mobile_autoSchedule', { enabled: false, times: ['03:23', '08:17'] });
       return { bookingData, settings, tsoMapping, portals, autoSchedule };
     },
