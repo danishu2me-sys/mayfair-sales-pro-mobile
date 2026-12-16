@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mayfair-pro-pwa-v15';
+const CACHE_NAME = 'mayfair-pro-pwa-v18';
 const ASSETS = ['./', './index.html', './styles.css', './mobile.css', './web-api-shim.js', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {
@@ -19,7 +19,7 @@ self.addEventListener('fetch', (e) => {
   const url = e.request.url || '';
   if (url.includes('firebasedatabase.app') || e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-store' })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE_NAME).then((c) => c.put(e.request, copy)).catch(() => {});
