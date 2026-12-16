@@ -9,8 +9,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mayfair Sales Pro — Mobile</title>
-  <link rel="stylesheet" href="styles.css?v=12" />
-  <link rel="stylesheet" href="mobile.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
+  <link rel="stylesheet" href="mobile.css?v=13" />
 </head>
 <body>
   <div id="mobilePinOverlay" class="mobile-pin-overlay">
@@ -22,6 +22,7 @@
       <button id="mobilePinBtn" class="mobile-pin-btn" type="button">Unlock</button>
       <div id="mobilePinErr" class="mobile-pin-err"></div>
     </div>
+  </div>
   <div class="app-shell">
     <!-- Top Header (2-Row Professional Layout) -->
     <header class="topbar">
@@ -1651,36 +1652,7 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden"></div>
 
-  <script>
-    (function(){
-      const ov = document.getElementById('mobilePinOverlay');
-      const inp = document.getElementById('mobilePinInput');
-      const btn = document.getElementById('mobilePinBtn');
-      const err = document.getElementById('mobilePinErr');
-      const PIN = localStorage.getItem('mf_mobile_pin') || '3269';
-      if (Number(localStorage.getItem('mf_mobile_unlocked_until') || 0) > Date.now()) {
-        ov.classList.add('hidden');
-      }
-      function tryUnlock() {
-        if ((inp.value || '').trim() === PIN) {
-          localStorage.setItem('mf_mobile_unlocked_until', String(Date.now() + 12 * 3600 * 1000));
-          ov.classList.add('hidden');
-          err.textContent = '';
-        } else {
-          err.textContent = 'Incorrect PIN';
-          inp.value = '';
-          inp.focus();
-        }
-      }
-      btn.addEventListener('click', tryUnlock);
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=12').catch(() => {}));
-      }
-    })();
-  </script>
-  <script src="web-api-shim.js?v=12"></script>
-  <script src="app.js?v=12"></script>
+  
   <!-- Add New SKU Modal (Price Structure) -->
   <div id="psAddSkuModal" class="modal hidden">
     <div class="modal-backdrop" id="psAddSkuBackdrop"></div>
@@ -1830,5 +1802,35 @@
     </div>
   </div>
 
+<script>
+    (function(){
+      const ov = document.getElementById('mobilePinOverlay');
+      const inp = document.getElementById('mobilePinInput');
+      const btn = document.getElementById('mobilePinBtn');
+      const err = document.getElementById('mobilePinErr');
+      const PIN = localStorage.getItem('mf_mobile_pin') || '3269';
+      if (Number(localStorage.getItem('mf_mobile_unlocked_until') || 0) > Date.now()) {
+        ov.classList.add('hidden');
+      }
+      function tryUnlock() {
+        if ((inp.value || '').trim() === PIN) {
+          localStorage.setItem('mf_mobile_unlocked_until', String(Date.now() + 12 * 3600 * 1000));
+          ov.classList.add('hidden');
+          err.textContent = '';
+        } else {
+          err.textContent = 'Incorrect PIN';
+          inp.value = '';
+          inp.focus();
+        }
+      }
+      btn.addEventListener('click', tryUnlock);
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=13').catch(() => {}));
+      }
+    })();
+  </script>
+  <script src="web-api-shim.js?v=13"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>
