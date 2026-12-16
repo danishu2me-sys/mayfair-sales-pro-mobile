@@ -6465,7 +6465,12 @@ function collectCloudPayload(reason = 'Update') {
     stockOrder: readJson(STOCK_ORDER_STORAGE_KEY, {}),
     stockHide: readJson(STOCK_HIDE_STORAGE_KEY, []),
     customBrandDiv: readJson(CUSTOM_BRAND_DIV_STORAGE_KEY, {}),
-    portalsPin: getPortalsPin()
+    portalsPin: getPortalsPin(),
+    cashMemoStore: {
+      invoices: state.cashMemoStore?.invoices || [],
+      rows: state.cashMemoStore?.rows || []
+    },
+    dsrTrackingRows: state.dsrTrackingRows || []
   };
 }
 
@@ -6506,6 +6511,21 @@ async function applyCloudPayload(payload, fromDevice = 'Another PC') {
     renderTodayPlan();
     renderStockReport();
     renderPriceStructure();
+    if (payload.cashMemoStore) {
+      state.cashMemoStore = {
+        ...(state.cashMemoStore || {}),
+        invoices: payload.cashMemoStore.invoices || [],
+        rows: payload.cashMemoStore.rows || []
+      };
+      if (typeof updateDumpSavedBadge === 'function') updateDumpSavedBadge();
+      if (typeof renderDumpDataTable === 'function') renderDumpDataTable(state.cashMemoStore.rows || [], 'Saved Cash Memo Dump');
+    }
+    if (Array.isArray(payload.dsrTrackingRows)) {
+      state.dsrTrackingRows = payload.dsrTrackingRows;
+      if (typeof syncTrkDropdowns === 'function') syncTrkDropdowns();
+      if (typeof renderDsrTrackingReport === 'function') renderDsrTrackingReport();
+    }
+    if (typeof renderDsrPerformanceReport === 'function') renderDsrPerformanceReport();
 
     const ts = Number(payload.meta?.updatedAt || Date.now());
     fbConfig.lastSyncAt = ts;
