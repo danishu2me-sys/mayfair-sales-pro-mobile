@@ -304,7 +304,7 @@
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
   }
   async function buildStyledXlsxUint8(payload) {
     const rows = Array.isArray(payload?.rows) ? payload.rows : [];
