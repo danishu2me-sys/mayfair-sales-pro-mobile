@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1280, initial-scale=0.35, user-scalable=yes" />
@@ -9,8 +9,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mayfair Sales Pro — Mobile</title>
-  <link rel="stylesheet" href="styles.css?v=11" />
-  <link rel="stylesheet" href="mobile.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="mobile.css?v=12" />
 </head>
 <body>
   <div id="mobilePinOverlay" class="mobile-pin-overlay">
@@ -22,15 +22,37 @@
       <button id="mobilePinBtn" class="mobile-pin-btn" type="button">Unlock</button>
       <div id="mobilePinErr" class="mobile-pin-err"></div>
     </div>
-  </div>
   <div class="app-shell">
-    <!-- Top Header -->
+    <!-- Top Header (2-Row Professional Layout) -->
     <header class="topbar">
-      <div class="brand-title">
-        <div class="logo-badge">MF</div>
-        <div>
-          <h1>Mayfair Sales Pro</h1>
-          <p class="subtitle">Developer: Danish Rais</p>
+      <div class="topbar-row-top">
+        <div class="brand-title">
+          <div class="logo-badge">MF</div>
+          <div>
+            <h1>Mayfair Sales Pro</h1>
+            <p class="subtitle">Developer: Danish Rais</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="btnCloudSync" class="btn btn-secondary btn-sm top-pill-btn" type="button" title="Firebase Centralized Cloud Sync">☁️ Cloud: Off</button>
+          <div class="notif-wrap" id="notifWrap">
+            <button id="btnNotifBell" class="btn btn-secondary btn-sm notif-bell-btn top-icon-btn" title="Notifications (Errors &amp; Report Updates)" type="button">
+              🔔 <span id="notifBadge" class="notif-badge hidden">0</span>
+            </button>
+            <div id="notifDropdown" class="notif-dropdown hidden">
+              <div class="notif-head">
+                <span>Notifications</span>
+                <button id="btnClearNotifs" class="btn btn-secondary btn-sm" type="button" style="padding:2px 8px;font-size:11px;">Clear All</button>
+              </div>
+              <div id="notifList" class="notif-list">
+                <div class="notif-empty">Abhi koi notification nahi hai.</div>
+              </div>
+            </div>
+          </div>
+          <button id="btnThemeToggle" class="btn btn-secondary btn-sm top-pill-btn" title="Switch Light / Dark Mode">☀️ Light</button>
+          <button id="btnTopOpenSnd" class="btn btn-accent btn-sm top-portal-btn top-portal-snd" title="Open S&amp;D Pro Portal">🌐 S&amp;D</button>
+          <button id="btnTopOpenDss" class="btn btn-primary btn-sm top-portal-btn top-portal-dss" title="Open DSS Portal">📊 DSS</button>
         </div>
       </div>
 
@@ -43,30 +65,11 @@
         <button class="tab-btn" data-tab="kpi">KPI's Report</button>
         <button class="tab-btn" data-tab="todayplan">Today Plan</button>
         <button class="tab-btn" data-tab="stockreport">Stock Report</button>
+        <button class="tab-btn" data-tab="dumpdata">Dump Data</button>
+        <button class="tab-btn" data-tab="dsrtracking">DSR Tracking</button>
+        <button class="tab-btn" data-tab="dsrperformance">⚡ DSR Performance</button>
         <button class="tab-btn" data-tab="autosync">Portals 🔒</button>
       </nav>
-
-      <div class="topbar-actions">
-        <button id="btnMobileRefresh" class="btn btn-secondary btn-sm" type="button" title="Refresh from Cloud">↻</button>
-        <button id="btnCloudSync" class="btn btn-secondary btn-sm" type="button" title="Firebase Centralized Cloud Sync" style="font-weight:800;">☁️ Cloud: Off</button>
-        <div class="notif-wrap" id="notifWrap">
-          <button id="btnNotifBell" class="btn btn-secondary btn-sm notif-bell-btn" title="Notifications (Errors &amp; Report Updates)" type="button">
-            🔔 <span id="notifBadge" class="notif-badge hidden">0</span>
-          </button>
-          <div id="notifDropdown" class="notif-dropdown hidden">
-            <div class="notif-head">
-              <span>Notifications</span>
-              <button id="btnClearNotifs" class="btn btn-secondary btn-sm" type="button" style="padding:2px 8px;font-size:11px;">Clear All</button>
-            </div>
-            <div id="notifList" class="notif-list">
-              <div class="notif-empty">Abhi koi notification nahi hai.</div>
-            </div>
-          </div>
-        </div>
-        <button id="btnThemeToggle" class="btn btn-secondary btn-sm" title="Switch Light / Dark Mode">☀️ Light</button>
-        <button id="btnTopOpenSnd" class="btn btn-accent btn-sm" title="Open S&amp;D Pro Portal">S&amp;D Pro</button>
-        <button id="btnTopOpenDss" class="btn btn-primary btn-sm" title="Open DSS Portal">DSS</button>
-      </div>
     </header>
 
     <!-- Data Update Notification Banner -->
@@ -515,7 +518,6 @@
               <div style="display: flex; align-items: center; gap: 8px;">
                 <span id="zpVisibleCount" style="font-size: 11px; color: #cbd5e1;">0 shops</span>
                 <button id="btnZeroCopyShops" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
-                <button id="btnZeroCopyShopsImg" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(16,185,129,0.28); color: #fff; border: 1px solid rgba(16,185,129,0.55); white-space: nowrap;">Copy Image</button>
               </div>
             </div>
             <div class="zp-table-wrap">
@@ -542,7 +544,6 @@
               <div style="display: flex; align-items: center; gap: 8px;">
                 <span style="font-size: 11px; color: #cbd5e1;">Buying Rate %</span>
                 <button id="btnZeroCopyDsr" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
-                <button id="btnZeroCopyDsrImg" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(16,185,129,0.28); color: #fff; border: 1px solid rgba(16,185,129,0.55);">Copy Image</button>
               </div>
             </div>
             <div class="zp-table-wrap">
@@ -569,7 +570,6 @@
             <div style="display: flex; align-items: center; gap: 8px;">
               <span id="zpBrandVisibleCount" style="font-size: 11px; color: #cbd5e1;">0 shops</span>
               <button id="btnZeroCopyBrand" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
-              <button id="btnZeroCopyBrandImg" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(16,185,129,0.28); color: #fff; border: 1px solid rgba(16,185,129,0.55);">Copy Image</button>
             </div>
           </div>
           <div class="zp-table-wrap">
@@ -1145,6 +1145,369 @@
           </table>
         </div>
       </section>
+    
+      <!-- TAB: DUMP DATA (CASH MEMO SALES DUMP) -->
+      <section id="tab-dumpdata" class="tab-panel">
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h2>S&amp;D Pro Cash Memo — Clubbed Dump Data</h2>
+              <p class="subtitle">Daily DSR booking invoices ki saari SKU details ek hi Sales Dump table me</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:5px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;background:var(--surface-2);">
+                <input type="checkbox" id="dumpShowBrowserChk" /> 👁 Show Browser
+              </label>
+              <button id="btnSetDumpBackupFolder" class="btn btn-secondary btn-sm" type="button" title="Google Drive / Local Backup Folder set karein">📁 Backup Folder</button>
+              <button id="btnLoadDumpFilters" class="btn btn-secondary btn-sm" type="button">🔄 Load S&amp;D Filters</button>
+              <button id="btnRunCashMemoDump" class="btn btn-primary btn-sm" type="button">📥 Fetch Dump Data</button>
+              <button id="btnExportDumpExcel" class="btn btn-accent btn-sm" type="button">📊 Export Excel (.xlsx)</button>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:12px;">
+            <div>
+              <label style="font-size:11px;display:block;margin-bottom:4px;">Date From</label>
+              <input type="date" id="dumpFromDate" style="width:100%;" />
+            </div>
+            <div>
+              <label style="font-size:11px;display:block;margin-bottom:4px;">Date To</label>
+              <input type="date" id="dumpToDate" style="width:100%;" />
+            </div>
+            <div>
+              <label style="font-size:11px;display:block;margin-bottom:4px;">PJP / DSR</label>
+              <select id="dumpPjpSelect" style="width:100%;">
+                <option value="ALL">All PJPs / DSRs</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px;display:block;margin-bottom:4px;">Section</label>
+              <select id="dumpSectionSelect" style="width:100%;">
+                <option value="ALL">All Sections</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px;display:block;margin-bottom:4px;">CashMemo Type</label>
+              <select id="dumpCmTypeSelect" style="width:100%;">
+                <option value="ALL">All Types</option>
+                <option value="Cashmemo Normal">Cashmemo Normal</option>
+                <option value="CM Institutional sale">CM Institutional sale</option>
+                <option value="CM Counter sale">CM Counter sale</option>
+                <option value="Special Discount Cashmemo">Special Discount Cashmemo</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px;display:block;margin-bottom:4px;">Status</label>
+              <select id="dumpStatusSelect" style="width:100%;">
+                <option value="All">All</option>
+                <option value="Delivered">Delivered</option>
+                <option value="UnDelivered">UnDelivered</option>
+                <option value="Cancelled">Cancelled</option>
+                <option value="Collected">Collected</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px;">
+            <div id="dumpProgressText" style="font-size:12px;color:#94a3b8;">Filters select karein aur "Fetch Dump Data" dabayein.</div>
+            <div id="dumpSavedBadge" style="font-size:11px;font-weight:600;color:#0ea5e9;">💾 Saved: 0 DSRs</div>
+          </div>
+        </div>
+
+        <div id="dumpRawSection">
+        <div class="kpi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:14px;">
+          <div class="kpi-card">
+            <div class="kpi-label">TOTAL INVOICES</div>
+            <div id="dumpKpiInvoices" class="kpi-value">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">CLUBBED SKU ROWS</div>
+            <div id="dumpKpiRows" class="kpi-value">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">SOLD QTY (CS / PCS)</div>
+            <div id="dumpKpiSold" class="kpi-value">0 / 0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">TOTAL NET AMOUNT</div>
+            <div id="dumpKpiNet" class="kpi-value">0</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3>Clubbed Cash Memo Sales Dump</h3>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <input type="text" id="dumpSearchInput" placeholder="Search Doc No, DSR, POP, SKU..." style="min-width:220px;" />
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:62vh;overflow:auto;">
+            <table id="dumpDataTable">
+              <thead>
+                <tr>
+                  <th>Doc No</th>
+                  <th>Doc Date</th>
+                  <th>Status</th>
+                  <th>DSR</th>
+                  <th>Section</th>
+                  <th>POP Code</th>
+                  <th>POP Name</th>
+                  <th>Reason</th>
+                  <th>SKU Code</th>
+                  <th>SKU Description</th>
+                  <th>Ord CS</th>
+                  <th>Ord DZN</th>
+                  <th>Ord PCS</th>
+                  <th>Sold CS</th>
+                  <th>Sold DZN</th>
+                  <th>Sold PCS</th>
+                  <th>SKU Value</th>
+                  <th>SKU Disc</th>
+                  <th>Net Amt</th>
+                </tr>
+              </thead>
+              <tbody id="dumpDataTbody">
+                <tr><td colspan="19" style="text-align:center;padding:24px;color:#94a3b8;">Abhi koi dump data fetch nahi hua.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        </div>
+
+      </section>
+
+      <section id="tab-dsrtracking" class="tab-panel">
+        <div id="dsrTrackingSection">
+          <div class="card" style="margin-bottom:14px;">
+            <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+              <div>
+                <h2>📍 DSR Tracking — Sold SKUs Report</h2>
+                <p class="subtitle">Saved dump data se DSR, Section aur POP wise Sold SKUs (har fetch par auto-update hota hai)</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <span id="trkSavedSummary" style="font-size:12px;font-weight:600;color:#0ea5e9;">💾 0 DSRs Saved</span>
+                <button id="btnOpenDsrPerformance" class="btn btn-primary btn-sm" type="button" style="background:linear-gradient(135deg,#8b5cf6,#6366f1);border:none;">⚡ DSR Performance</button>
+                <button id="btnExportTrkExcel" class="btn btn-accent btn-sm" type="button">📊 Export Tracking (.xlsx)</button>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-top:12px;">
+              <div>
+                <label style="font-size:11px;display:block;margin-bottom:4px;">DSR Name</label>
+                <select id="trkDsrSelect" style="width:100%;">
+                  <option value="ALL">All Saved DSRs</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;display:block;margin-bottom:4px;">Section</label>
+                <select id="trkSectionSelect" style="width:100%;">
+                  <option value="ALL">All Sections</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;display:block;margin-bottom:4px;">POP Name</label>
+                <select id="trkPopSelect" style="width:100%;">
+                  <option value="ALL">All POPs</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;display:block;margin-bottom:4px;">SKU</label>
+                <select id="trkSkuSelect" style="width:100%;">
+                  <option value="ALL">All SKUs</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;display:block;margin-bottom:4px;">Search SKU</label>
+                <input type="text" id="trkSearchInput" placeholder="SKU Code / Name..." style="width:100%;" />
+              </div>
+            </div>
+            <div id="trkZeroSummary" style="margin-top:10px;font-size:12px;font-weight:600;color:#64748b;">Zero Purchase Link: Loading...</div>
+          </div>
+
+          <div class="kpi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:14px;">
+            <div class="kpi-card">
+              <div class="kpi-label">POPS BILLED</div>
+              <div id="trkKpiPops" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">SOLD SKUS COUNT</div>
+              <div id="trkKpiSkus" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">SOLD PCS / CTN QTY</div>
+              <div id="trkKpiSold" class="kpi-value">0 / 0 / 0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">TOTAL SKU VALUE</div>
+              <div id="trkKpiValue" class="kpi-value">0</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+              <h3>Sold SKUs Breakdown</h3>
+            </div>
+            <div class="table-wrap" style="max-height:60vh;overflow:auto;">
+              <table id="dsrTrackingTable">
+                <thead>
+                  <tr>
+                    <th>POP Code</th>
+                    <th>POP Name</th>
+                    <th>Zero Status</th>
+                    <th>SKU Description</th>
+                    <th>Sold Pcs</th>
+                    <th>CTN Qty</th>
+                    <th>Bills</th>
+                  </tr>
+                </thead>
+                <tbody id="dsrTrackingTbody">
+                  <tr><td colspan="7" style="text-align:center;padding:24px;color:#94a3b8;">Koi saved sold SKU data nahi mila.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-dsrperformance" class="tab-panel">
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h2>⚡ DSR Performance — Zero Recovery, RPD Hit &amp; Unique Coverage %</h2>
+              <p class="subtitle">Zero Purchase + Sales Dump + RPD Target + Cash Memo Dump ka combined live analysis</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button id="btnBackToTracking" class="btn btn-secondary btn-sm" type="button">← Back to DSR Tracking</button>
+              <button id="btnExportPerfExcel" class="btn btn-accent btn-sm" type="button">📊 Export Performance (.xlsx)</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:12px;">
+            <div>
+              <label style="font-size:11px;display:block;margin-bottom:4px;">DSR Name</label>
+              <select id="perfDsrSelect" style="width:100%;">
+                <option value="ALL">All Saved DSRs</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px;display:block;margin-bottom:4px;">Search Brand</label>
+              <input type="text" id="perfBrandSearch" placeholder="Brand filter..." style="width:100%;" />
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:14px;">
+          <div class="kpi-card">
+            <div class="kpi-label">ZERO SHOPS → ACTIVE</div>
+            <div id="perfKpiZero" class="kpi-value">0 / 0 (0%)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">RPD vs HIT (CTN)</div>
+            <div id="perfKpiRpd" class="kpi-value">0 / 0 (0%)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">DSR UNIQUE COVERAGE %</div>
+            <div id="perfKpiUnique" class="kpi-value">0%</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">BRANDS ACTIVE (DUMP)</div>
+            <div id="perfKpiBrands" class="kpi-value">0</div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <h3>DSR Performance Summary</h3>
+          </div>
+          <div class="table-wrap" style="max-height:42vh;overflow:auto;">
+            <table id="perfDsrTable">
+              <thead>
+                <tr>
+                  <th>DSR</th>
+                  <th>Today Outlets</th>
+                  <th>Prev Zero</th>
+                  <th>Zero → Active</th>
+                  <th>Rem. Zero</th>
+                  <th>RPD (CTN)</th>
+                  <th>Hit (CTN)</th>
+                  <th>RPD Hit %</th>
+                  <th>Unique Active</th>
+                  <th>Unique Cov %</th>
+                </tr>
+              </thead>
+              <tbody id="perfDsrTbody">
+                <tr><td colspan="10" style="text-align:center;padding:20px;color:#94a3b8;">Data load ho raha hai...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3>Brand-Wise Zero Shop Activation &amp; Unique %</h3>
+              <p class="subtitle">Kisi bhi Brand par double-click karein Today Section ki Zero &amp; Active shops dekhne ke liye</p>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:52vh;overflow:auto;">
+            <table id="perfBrandTable">
+              <thead>
+                <tr>
+                  <th>Brand</th>
+                  <th>Today Outlets</th>
+                  <th>Prev Active</th>
+                  <th>Prev Zero</th>
+                  <th>Zero → Active</th>
+                  <th>Total Unique Active</th>
+                  <th>Today Unique %</th>
+                  <th>Total Unique %</th>
+                  <th>Dump CTN</th>
+                </tr>
+              </thead>
+              <tbody id="perfBrandTbody">
+                <tr><td colspan="9" style="text-align:center;padding:20px;color:#94a3b8;">Data load ho raha hai...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- DSR Performance Brand Shop Drill-down Modal -->
+      <div id="perfBrandModal" class="modal hidden">
+        <div class="modal-backdrop" id="perfBrandModalBackdrop"></div>
+        <div class="modal-card" style="max-width:860px;width:94vw;">
+          <div class="modal-header">
+            <div>
+              <h3 id="perfBrandModalTitle">Brand Shop Details</h3>
+              <p id="perfBrandModalSubtitle" class="subtitle"></p>
+            </div>
+            <button id="btnClosePerfBrandModal" class="btn btn-secondary btn-sm" type="button">Close</button>
+          </div>
+          <div class="modal-body">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+              <button type="button" class="btn btn-sm btn-primary perf-modal-filter" data-filter="ALL">All</button>
+              <button type="button" class="btn btn-sm btn-secondary perf-modal-filter" data-filter="ZERO_ACTIVE">🟢 Zero → Active</button>
+              <button type="button" class="btn btn-sm btn-secondary perf-modal-filter" data-filter="STILL_ZERO">🔴 Still Zero</button>
+              <button type="button" class="btn btn-sm btn-secondary perf-modal-filter" data-filter="ALREADY_ACTIVE">🔵 Already Active</button>
+            </div>
+            <div class="table-wrap" style="max-height:58vh;overflow:auto;">
+              <table id="perfBrandModalTable">
+                <thead>
+                  <tr>
+                    <th>POP Code</th>
+                    <th>POP Name</th>
+                    <th>Section</th>
+                    <th>Status</th>
+                    <th>Dump CTN</th>
+                  </tr>
+                </thead>
+                <tbody id="perfBrandModalTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
     </main>
   </div>
 
@@ -1312,12 +1675,12 @@
       btn.addEventListener('click', tryUnlock);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=12').catch(() => {}));
       }
     })();
   </script>
-  <script src="web-api-shim.js?v=11"></script>
-  <script src="app.js?v=11"></script>
+  <script src="web-api-shim.js?v=12"></script>
+  <script src="app.js?v=12"></script>
   <!-- Add New SKU Modal (Price Structure) -->
   <div id="psAddSkuModal" class="modal hidden">
     <div class="modal-backdrop" id="psAddSkuBackdrop"></div>

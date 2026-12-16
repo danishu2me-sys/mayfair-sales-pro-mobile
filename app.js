@@ -42,6 +42,7 @@ const BRAND_DIVISION_FALLBACK = {
   'FROOTO CANDY - RS. 2': 'CONFECTIONERY',
   'FROOTO CANDY RS. 5': 'CONFECTIONERY',
   'FRUIT GALA': 'CONFECTIONERY',
+  'MAYFAIR BISCRUNCH': 'CONFECTIONERY',
   'MAYFAIR BUBBLE': 'CONFECTIONERY',
   'MAYFAIR ECLAIRS': 'CONFECTIONERY',
   MILKO: 'CONFECTIONERY',
@@ -273,7 +274,7 @@ function applyTheme(theme) {
 }
 
 function initTheme() {
-  const saved = localStorage.getItem('brand_tracker_theme') || 'dark';
+  const saved = localStorage.getItem('brand_tracker_theme') || 'light';
   applyTheme(saved);
 }
 
@@ -1004,13 +1005,25 @@ const CUSTOM_BRAND_DIV_STORAGE_KEY = 'mayfair_custom_brand_divisions_v1';
 const dismissedNewBrands = new Set();
 
 function loadCustomBrandDivisions() {
+  const merged = {};
   try {
+    const fromSettings = state.settings?.customBrandDivisions;
+    if (fromSettings && typeof fromSettings === 'object') {
+      for (const [k, v] of Object.entries(fromSettings)) {
+        if (k && v) merged[k.toUpperCase()] = String(v).toUpperCase();
+      }
+    }
     const raw = localStorage.getItem(CUSTOM_BRAND_DIV_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        if (k && v) merged[k.toUpperCase()] = String(v).toUpperCase();
+      }
+    }
   } catch {
-    return {};
+    // ignore
   }
+  return merged;
 }
 
 function saveCustomBrandDivisions(map) {
@@ -1334,9 +1347,17 @@ function renderDsrLeaderboard() {
       (dsr) => !HISTORICAL_ALIAS_SET.has(dsr.toUpperCase()) && dsrMap[dsr]
     );
     if (mappedList.length > 0) {
+      const fRows = mappedList.map((d) => finalizeRow(dsrMap[d]));
+      if (!state.leaderboardRpdMap) state.leaderboardRpdMap = new Map();
+      for (const fr of fRows) {
+        const cKey = cleanZeroDsrName(fr.dsr);
+        if (cKey) state.leaderboardRpdMap.set(cKey, fr.rpd);
+        const nKey = String(fr.dsr || '').replace(/\./g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+        if (nKey) state.leaderboardRpdMap.set(nKey, fr.rpd);
+      }
       tsoGroups.push({
         tso,
-        rows: mappedList.map((d) => finalizeRow(dsrMap[d]))
+        rows: fRows
       });
     }
   }
@@ -3009,31 +3030,18 @@ function renderPortalsTab() {
 }
 
 function readPortalInputsIntoState() {
-  if (!state.portals) state.portals = {};
-  if (!state.portals.snd) state.portals.snd = {};
-  if (!state.portals.dss) state.portals.dss = {};
-  state.portals.snd.url = ($('sndUrl')?.value || '').trim();
-  state.portals.snd.distributorId = ($('sndDistributorId')?.value || '').trim();
-  state.portals.snd.userId = ($('sndUserId')?.value || '').trim();
-  state.portals.snd.password = $('sndPassword')?.value || '';
+  state.portals.snd.url = $('sndUrl').value.trim();
+  state.portals.snd.distributorId = $('sndDistributorId').value.trim();
+  state.portals.snd.userId = $('sndUserId').value.trim();
+  state.portals.snd.password = $('sndPassword').value;
 
-  state.portals.dss.url = ($('dssUrl')?.value || '').trim();
-  state.portals.dss.userId = ($('dssUserId')?.value || '').trim();
-  state.portals.dss.password = $('dssPassword')?.value || '';
+  state.portals.dss.url = $('dssUrl').value.trim();
+  state.portals.dss.userId = $('dssUserId').value.trim();
+  state.portals.dss.password = $('dssPassword').value;
 }
 
 async function saveAndOpenPortal(portalKey) {
   readPortalInputsIntoState();
-  if (window.api?.isMobileWeb) {
-    const cfgKey = portalKey === 'dss_lm' ? 'dss' : (portalKey || 'snd');
-    const customUrl = (state.portals?.[cfgKey]?.url || '').trim();
-    const targetUrl = customUrl || (cfgKey === 'dss'
-      ? 'https://mayfair.sndpro.app:1163/DSS/Presentation/Login.aspx'
-      : 'https://mayfair.sndpro.app:1132/Mayfair/Default.aspx');
-    window.open(targetUrl, '_blank', 'noopener');
-    window.api.savePortalsConfig(state.portals).catch(() => {});
-    return;
-  }
   const saved = await window.api.savePortalsConfig(state.portals);
   if (saved.ok && saved.portals) state.portals = saved.portals;
   await window.api.openPortalWindow({ portalKey });
@@ -3167,7 +3175,7 @@ function initEvents() {
   });
 
   $('btnThemeToggle').addEventListener('click', () => {
-    const curr = document.documentElement.getAttribute('data-theme') || 'dark';
+    const curr = document.documentElement.getAttribute('data-theme') || 'light';
     applyTheme(curr === 'dark' ? 'light' : 'dark');
     renderDashboard();
   });
@@ -3418,6 +3426,9 @@ function initEvents() {
       });
     }
     saveCustomBrandDivisions(custom);
+    if (!state.settings) state.settings = {};
+    state.settings.customBrandDivisions = { ...(state.settings.customBrandDivisions || {}), ...custom };
+    window.api?.saveSettings?.(state.settings).catch(() => {});
     $('newBrandDivModal')?.classList.add('hidden');
     if (count > 0) {
       renderDashboard();
@@ -3471,14 +3482,12 @@ function initEvents() {
 
   $('btnSaveSnd').addEventListener('click', async () => {
     readPortalInputsIntoState();
-    const res = await window.api.savePortalsConfig(state.portals);
-    if (res?.ok && res.portals) state.portals = res.portals;
+    await window.api.savePortalsConfig(state.portals);
     showToast('S&D Pro Credentials Saved!');
   });
   $('btnSaveDss').addEventListener('click', async () => {
     readPortalInputsIntoState();
-    const res = await window.api.savePortalsConfig(state.portals);
-    if (res?.ok && res.portals) state.portals = res.portals;
+    await window.api.savePortalsConfig(state.portals);
     showToast('DSS Credentials Saved!');
   });
 
@@ -3715,19 +3724,23 @@ async function bootstrap() {
     await copyTableRowListAsImage(table, allRows, 0, grid.numCols - 1, "KPI's Report HD Image copy ho gayi! (WhatsApp pe Ctrl+V karein)");
   });
 
-  initPriceStructure();
-  initFirebaseSync();
-  initAutoSchedule();
   populateDropdowns();
   renderDashboard();
-  renderBrandTracker();
-  renderDsrLeaderboard();
-  renderZeroPurchaseReport();
-  renderKpiReport();
-  renderTodayPlan();
-  renderStockReport();
-  renderPortalsTab();
   promptNewBrandDivisions();
+
+  // Defer heavy hidden tabs & background syncs so Dashboard appears instantly
+  setTimeout(() => {
+    initPriceStructure();
+    initFirebaseSync();
+    initAutoSchedule();
+    renderBrandTracker();
+    renderDsrLeaderboard();
+    renderZeroPurchaseReport();
+    renderKpiReport();
+    renderTodayPlan();
+    renderStockReport();
+    renderPortalsTab();
+  }, 60);
 }
 
 bootstrap();
@@ -3781,7 +3794,7 @@ function buildTableGrid(table) {
   }
 
   const maxCols = matrix.reduce((m, row) => Math.max(m, row ? row.length : 0), 0);
-  return { matrix, cells, elToCoord, rows, numRows: rows.length, numCols: maxCols };
+  return { matrix, cells, elToCoord, numRows: rows.length, numCols: maxCols };
 }
 
 function clearExcelSelectionVisuals() {
@@ -3845,8 +3858,8 @@ function drawRoundedPill(ctx, px, py, pw, ph, bgColor, textColor, label) {
   ctx.restore();
 }
 
-function renderTableRowListToDataUrl(table, rowIndices, c1, c2) {
-  if (!table || !rowIndices || !rowIndices.length) return null;
+async function copyTableRowListAsImage(table, rowIndices, c1, c2, toastMsg = 'Selection copied as HD Image! (WhatsApp pe Ctrl+V karein)') {
+  if (!table || !rowIndices || !rowIndices.length) return;
   const grid = buildTableGrid(table);
   clearExcelSelectionVisuals();
 
@@ -3944,7 +3957,7 @@ function renderTableRowListToDataUrl(table, rowIndices, c1, c2) {
   const totalH = rowHeights.reduce((a, b) => a + b, 0);
   if (totalW <= 0 || totalH <= 0) {
     renderExcelSelection();
-    return null;
+    return;
   }
 
   const scale = totalW <= 1000 ? 2.5 : (totalW <= 2400 ? 2 : 1.5);
@@ -4071,14 +4084,10 @@ function renderTableRowListToDataUrl(table, rowIndices, c1, c2) {
   }
 
   renderExcelSelection();
-  return { dataUrl: canvas.toDataURL('image/png'), width: totalW, height: totalH };
-}
 
-async function copyTableRowListAsImage(table, rowIndices, c1, c2, toastMsg = 'Selection copied as HD Image! (WhatsApp pe Ctrl+V karein)') {
-  const rendered = renderTableRowListToDataUrl(table, rowIndices, c1, c2);
-  if (!rendered) return;
-  const res = await window.api.copySelectionImage(rendered.dataUrl);
-  if (res && res.ok && !res.modalShown) {
+  const dataUrl = canvas.toDataURL('image/png');
+  const res = await window.api.copySelectionImage(dataUrl);
+  if (res && res.ok) {
     showToast(toastMsg);
   }
 }
@@ -6483,7 +6492,7 @@ async function decompressBase64ToString(b64) {
 }
 
 async function pushToFirebase(reason = 'Auto Sync') {
-  if (!fbConfig.dbUrl || fbIsApplyingRemote || window.api?.isMobileWeb) return false;
+  if (!fbConfig.dbUrl || fbIsApplyingRemote) return false;
   const stateUrl = buildFbEndpoint('state');
   const metaUrl = buildFbEndpoint('meta');
   if (!stateUrl || !metaUrl) return false;
@@ -6566,8 +6575,7 @@ async function pullFromFirebase(force = false) {
       setCloudSyncBadge('synced', '☁️ Connected');
       return false;
     }
-    const hasLocalData = (state.bookingData?.targetRows?.length || 0) > 0 || (state.bookingData?.salesDumpRows?.length || 0) > 0 || (state.bookingData?.stockDataRows?.length || 0) > 0;
-    if (!force && hasLocalData && Number(meta.updatedAt) <= Number(fbConfig.lastSyncAt || 0)) {
+    if (!force && Number(meta.updatedAt) <= Number(fbConfig.lastSyncAt || 0)) {
       setCloudSyncBadge('synced', '☁️ Synced');
       return false;
     }
@@ -6683,13 +6691,9 @@ async function initFirebaseSync() {
     showToast('Cloud Sync disconnect ho gaya.');
   });
 
-  $('btnMobileRefresh')?.addEventListener('click', async () => {
-    const ok = await pullFromFirebase(true);
-    if (ok) showToast('⬇️ Cloud se latest data sync ho gaya!');
-  });
   if (fbConfig.dbUrl) {
     const pulled = await pullFromFirebase(false);
-    if (!pulled && !window.api?.isMobileWeb && Number(fbConfig.lastSyncAt || 0) === 0) {
+    if (!pulled && Number(fbConfig.lastSyncAt || 0) === 0) {
       await pushToFirebase('Initial Auto Sync');
     }
     startFirebaseRealtimeListener();
@@ -6785,199 +6789,9 @@ async function copyHtmlTableToClipboard(tableEl, btnEl) {
   showToast(`Table clipboard par copy ho gaya (${rows.length} rows)!`);
 }
 
-function dataUrlToBlob(dataUrl) {
-  const parts = String(dataUrl || '').split(',');
-  const mimeMatch = parts[0].match(/:(.*?);/);
-  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
-  const bin = atob(parts[1] || '');
-  const u8 = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  return new Blob([u8], { type: mime });
-}
-
-async function copyDataUrlToClipboard(dataUrl) {
-  try {
-    if (navigator.clipboard && window.ClipboardItem && dataUrl) {
-      const blob = dataUrlToBlob(dataUrl);
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      return true;
-    }
-  } catch (_) {}
-  return false;
-}
-
-function downloadDataUrl(dataUrl, filename) {
-  const blob = dataUrlToBlob(dataUrl);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-
-function showSmartImageModal(parts, titleText = 'Table Image') {
-  let modal = $('smartImageModal');
-  if (modal) modal.remove();
-
-  modal = document.createElement('div');
-  modal.id = 'smartImageModal';
-  modal.style.cssText = 'position:fixed;inset:0;z-index:99998;background:rgba(2,6,23,0.82);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;';
-
-  const isSplit = parts.length > 1;
-  const cardsHtml = parts.map((p, idx) => `
-    <div style="background:#0f172a;border:1px solid #334155;border-radius:12px;padding:12px;margin-bottom:12px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-        <strong style="color:#f8fafc;font-size:13px;">${p.label}${p.autoCopied ? ' <span style="color:#34d399;font-size:11px;">(✓ Clipboard par Copy ho gaya)</span>' : ''}</strong>
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="btn btn-primary btn-sm smart-copy-part-btn" data-idx="${idx}" style="padding:4px 10px;font-size:11px;">📋 Copy ${isSplit ? 'Part ' + (idx + 1) : 'Image'}</button>
-          <button type="button" class="btn btn-secondary btn-sm smart-dl-part-btn" data-idx="${idx}" style="padding:4px 10px;font-size:11px;">⬇ Save PNG</button>
-        </div>
-      </div>
-      <div style="max-height:36vh;overflow:auto;border-radius:8px;border:1px solid #1e293b;background:#020617;">
-        <img src="${p.dataUrl}" alt="${p.label}" style="display:block;width:100%;height:auto;" />
-      </div>
-    </div>
-  `).join('');
-
-  modal.innerHTML = `
-    <div style="width:100%;max-width:760px;max-height:90vh;overflow:auto;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:16px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.6);">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
-        <div>
-          <div style="font-size:15px;font-weight:800;">📸 ${titleText} ${isSplit ? '(Smart 2-Part Split)' : ''}</div>
-          <div style="font-size:11.5px;color:#94a3b8;">${isSplit ? 'Table lamba tha is liye 2 clear parts me split kiya hai — Part 1 paste karke Part 2 copy karein, ya Share Both dabayein.' : 'Copy Image, Share ya Save PNG dabayein (ya image par long-press karke Copy/Share karein).'}</div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          ${navigator.share ? '<button type="button" id="btnSmartShareAll" class="btn btn-accent btn-sm" style="padding:5px 12px;font-size:11.5px;">📤 Share ' + (isSplit ? 'Both' : '') + '</button>' : ''}
-          <button type="button" id="btnCloseSmartImgModal" class="btn btn-secondary btn-sm" style="padding:5px 12px;font-size:11.5px;">✕ Close</button>
-        </div>
-      </div>
-      ${cardsHtml}
-    </div>
-  `;
-
-  document.body.appendChild(modal);
-  modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
-  $('btnCloseSmartImgModal')?.addEventListener('click', () => modal.remove());
-
-  modal.querySelectorAll('.smart-copy-part-btn').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const idx = Number(b.dataset.idx);
-      const ok = await copyDataUrlToClipboard(parts[idx].dataUrl);
-      if (ok) {
-        const prev = b.textContent;
-        b.textContent = '✓ Copied!';
-        showToast(`${parts[idx].label} copied! WhatsApp pe paste karein.`);
-        setTimeout(() => { b.textContent = prev; }, 2000);
-      } else {
-        showToast('Is browser me direct image copy blocked hai — Save PNG ya Share use karein.');
-      }
-    });
-  });
-
-  modal.querySelectorAll('.smart-dl-part-btn').forEach((b) => {
-    b.addEventListener('click', () => {
-      const idx = Number(b.dataset.idx);
-      const slug = titleText.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'table';
-      downloadDataUrl(parts[idx].dataUrl, `${slug}-part-${idx + 1}.png`);
-    });
-  });
-
-  $('btnSmartShareAll')?.addEventListener('click', async () => {
-    try {
-      const slug = titleText.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'mayfair-report';
-      const files = parts.map((p, i) => new File([dataUrlToBlob(p.dataUrl)], `${slug}-part-${i + 1}.png`, { type: 'image/png' }));
-      if (navigator.share && (!navigator.canShare || navigator.canShare({ files }))) {
-        await navigator.share({ files, title: titleText });
-        return;
-      }
-      showToast('Is browser me direct file share block hai — PNG download ho rahi hai...');
-      parts.forEach((p, i) => downloadDataUrl(p.dataUrl, `${slug}-part-${i + 1}.png`));
-    } catch (err) {
-      if (err && err.name === 'AbortError') return;
-      showToast('Share fail hua — Save PNG button use karein.');
-    }
-  });
-}
-window.__showSmartImageModal = showSmartImageModal;
-
-async function smartCopyTableAsImage(table, btnEl) {
-  if (!table) return;
-  const grid = buildTableGrid(table);
-  const headIndices = [];
-  const bodyIndices = [];
-  const footIndices = [];
-  (grid.rows || []).forEach((tr, idx) => {
-    const parentTag = tr.parentElement?.tagName;
-    if (parentTag === 'THEAD') headIndices.push(idx);
-    else if (parentTag === 'TFOOT') footIndices.push(idx);
-    else bodyIndices.push(idx);
-  });
-
-  if ((bodyIndices.length === 0 && headIndices.length === 0) || grid.numCols <= 0) {
-    showToast('Copy karne ke liye table me data nahi hai.');
-    return;
-  }
-
-  const c1 = 0;
-  const c2 = Math.max(0, grid.numCols - 1);
-  const allIndices = [...headIndices, ...bodyIndices, ...footIndices];
-
-  const prevText = btnEl ? btnEl.textContent : '';
-  if (btnEl) btnEl.textContent = 'Rendering...';
-
-  const fullRender = renderTableRowListToDataUrl(table, allIndices, c1, c2);
-  if (!fullRender) {
-    if (btnEl) btnEl.textContent = prevText;
-    showToast('Table render nahi ho saka.');
-    return;
-  }
-
-  const card = table.closest('.card, .table-card, .dsr-table-card, .tp-card, .zp-panel-card');
-  const titleEl = card ? card.querySelector('.zp-panel-title span, .card-header h2, .card-header h3, .card-head h2, .card-head h3, .table-card-head h3, .kpi-header h2, .tp-card-head h3') : null;
-  const tableTitle = (titleEl?.innerText || table.id || 'Mayfair Report').trim();
-
-  // Smart 2-part split if table has > 22 data rows or total height > 1150px
-  if (bodyIndices.length > 22 || fullRender.height > 1150) {
-    const mid = Math.ceil(bodyIndices.length / 2);
-    const part1Rows = [...headIndices, ...bodyIndices.slice(0, mid)];
-    const part2Rows = [...headIndices, ...bodyIndices.slice(mid), ...footIndices];
-    const r1 = renderTableRowListToDataUrl(table, part1Rows, c1, c2);
-    const r2 = renderTableRowListToDataUrl(table, part2Rows, c1, c2);
-    if (r1 && r2) {
-      const p1Copied = await copyDataUrlToClipboard(r1.dataUrl);
-      if (btnEl) {
-        btnEl.textContent = '2 Parts Ready';
-        setTimeout(() => { btnEl.textContent = prevText; }, 2200);
-      }
-      showSmartImageModal([
-        { label: `Part 1 (Rows 1–${mid})`, dataUrl: r1.dataUrl, autoCopied: p1Copied },
-        { label: `Part 2 (Rows ${mid + 1}–${bodyIndices.length})`, dataUrl: r2.dataUrl, autoCopied: false }
-      ], tableTitle);
-      return;
-    }
-  }
-
-  const copied = await copyDataUrlToClipboard(fullRender.dataUrl);
-  if (btnEl) {
-    btnEl.textContent = copied ? 'Image Copied!' : prevText;
-    if (copied) setTimeout(() => { btnEl.textContent = prevText; }, 2000);
-  }
-  if (copied) {
-    showToast('HD Image clipboard par copy ho gaya! WhatsApp pe paste karein.');
-  } else {
-    showSmartImageModal([{ label: tableTitle, dataUrl: fullRender.dataUrl, autoCopied: false }], tableTitle);
-  }
-}
-
 function initUniversalCopyTableButtons() {
-  $('btnZeroCopyShopsImg')?.addEventListener('click', () => smartCopyTableAsImage($('zeroShopTable'), $('btnZeroCopyShopsImg')));
   $('btnZeroCopyDsr')?.addEventListener('click', () => copyHtmlTableToClipboard($('zeroDsrTable'), $('btnZeroCopyDsr')));
-  $('btnZeroCopyDsrImg')?.addEventListener('click', () => smartCopyTableAsImage($('zeroDsrTable'), $('btnZeroCopyDsrImg')));
   $('btnZeroCopyBrand')?.addEventListener('click', () => copyHtmlTableToClipboard($('zeroBrandTable'), $('btnZeroCopyBrand')));
-  $('btnZeroCopyBrandImg')?.addEventListener('click', () => smartCopyTableAsImage($('zeroBrandTable'), $('btnZeroCopyBrandImg')));
 
   const targetIds = [
     'dashTopBrandsTable',
@@ -6989,7 +6803,12 @@ function initUniversalCopyTableButtons() {
     'tpTsePlanTable',
     'todayPlanTable',
     'stockReportTable',
-    'stockMissingTable'
+    'stockMissingTable',
+    'dumpDataTable',
+    'dsrTrackingTable',
+    'perfDsrTable',
+    'perfBrandTable',
+    'perfBrandModalTable'
   ];
 
   targetIds.forEach((tid) => {
@@ -6997,49 +6816,32 @@ function initUniversalCopyTableButtons() {
     if (!tbl || tbl.dataset.copyBtnInjected) return;
     tbl.dataset.copyBtnInjected = '1';
 
-    const btnText = document.createElement('button');
-    btnText.type = 'button';
-    btnText.className = 'btn btn-secondary btn-sm';
-    btnText.textContent = 'Copy Table';
-    btnText.addEventListener('click', () => copyHtmlTableToClipboard(tbl, btnText));
-
-    const btnImg = document.createElement('button');
-    btnImg.type = 'button';
-    btnImg.className = 'btn btn-secondary btn-sm';
-    btnImg.textContent = 'Copy Image';
-    btnImg.addEventListener('click', () => smartCopyTableAsImage(tbl, btnImg));
-
-    const btnGroup = document.createElement('div');
-    btnGroup.style.cssText = 'display:inline-flex;align-items:center;gap:6px;margin-left:auto;';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary btn-sm';
+    btn.textContent = 'Copy Table';
+    btn.addEventListener('click', () => copyHtmlTableToClipboard(tbl, btn));
 
     const panelCard = tbl.closest('.zp-panel-card');
     const panelTitle = panelCard ? panelCard.querySelector('.zp-panel-title') : null;
     if (panelTitle) {
-      btnText.style.cssText = 'padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);';
-      btnImg.style.cssText = 'padding: 3px 10px; font-size: 11px; background: rgba(16,185,129,0.28); color: #fff; border: 1px solid rgba(16,185,129,0.55);';
-      btnGroup.appendChild(btnText);
-      btnGroup.appendChild(btnImg);
-      panelTitle.appendChild(btnGroup);
+      btn.style.cssText = 'padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3); margin-left: auto;';
+      panelTitle.appendChild(btn);
       return;
     }
 
     const card = tbl.closest('.card, .table-card, .dsr-table-card, .tp-card') || tbl.parentElement;
     const header = card ? card.querySelector('.card-header, .card-head, .table-card-head, .kpi-header, .tp-card-head') : null;
     if (header) {
-      btnText.style.cssText = 'padding: 4px 10px; font-size: 11px;';
-      btnImg.style.cssText = 'padding: 4px 10px; font-size: 11px; background: rgba(16,185,129,0.18); border-color: rgba(16,185,129,0.45);';
-      btnGroup.appendChild(btnText);
-      btnGroup.appendChild(btnImg);
-      header.appendChild(btnGroup);
+      btn.style.cssText = 'padding: 4px 10px; font-size: 11px; margin-left: auto;';
+      header.appendChild(btn);
       return;
     }
 
     const bar = document.createElement('div');
-    bar.style.cssText = 'display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 6px;';
-    btnText.style.cssText = 'padding: 4px 10px; font-size: 11px;';
-    btnImg.style.cssText = 'padding: 4px 10px; font-size: 11px; background: rgba(16,185,129,0.18); border-color: rgba(16,185,129,0.45);';
-    bar.appendChild(btnText);
-    bar.appendChild(btnImg);
+    bar.style.cssText = 'display: flex; justify-content: flex-end; margin-bottom: 6px;';
+    btn.style.cssText = 'padding: 4px 10px; font-size: 11px;';
+    bar.appendChild(btn);
     const wrap = tbl.parentElement;
     if (wrap && wrap.parentElement) {
       wrap.parentElement.insertBefore(bar, wrap);
@@ -7047,3 +6849,940 @@ function initUniversalCopyTableButtons() {
   });
 }
 
+
+
+// ==================== DUMP DATA (S&D PRO CASH MEMO) ====================
+state.cashMemoDump = { fromDate: '', toDate: '', invoices: [], rows: [] };
+state.cashMemoStore = { backupFolder: '', invoices: [], rows: [] };
+state.dsrTrackingRows = [];
+
+function ddmmyyyyToIso(dmy) {
+  const m = String(dmy || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+}
+
+function updateDumpSavedBadge() {
+  const badge = $('dumpSavedBadge');
+  if (!badge) return;
+  const rows = state.cashMemoStore?.rows || [];
+  const dsrSet = new Set(rows.map((r) => r.dsr).filter(Boolean));
+  const invSet = new Set(rows.map((r) => r.docNo).filter(Boolean));
+  const bk = state.cashMemoStore?.backupFolder ? ' | 📁 Backup ON' : '';
+  badge.textContent = `💾 Saved: ${dsrSet.size} DSRs | ${invSet.size} Invoices | ${rows.length} SKUs${bk}`;
+  if ($('trkSavedSummary')) {
+    $('trkSavedSummary').textContent = `💾 ${dsrSet.size} DSRs | ${invSet.size} Invoices | ${rows.length} SKUs Saved`;
+  }
+}
+
+function renderDumpDataReport() {
+  const tbody = $('dumpDataTbody');
+  if (!tbody) return;
+  const q = ($('dumpSearchInput')?.value || '').trim().toLowerCase();
+  const allRows = state.cashMemoDump.rows || [];
+  const filtered = q
+    ? allRows.filter((r) =>
+        `${r.docNo} ${r.dsr} ${r.section} ${r.popCode} ${r.popName} ${r.skuCode} ${r.skuDescription} ${r.status}`
+          .toLowerCase()
+          .includes(q)
+      )
+    : allRows;
+
+  const invSet = new Set(filtered.map((r) => r.docNo));
+  let sumSoldCs = 0;
+  let sumSoldPcs = 0;
+  const invNetMap = new Map();
+  filtered.forEach((r) => {
+    sumSoldCs += Number(r.soldCs) || 0;
+    sumSoldPcs += Number(r.soldPcs) || 0;
+    if (!invNetMap.has(r.docNo)) invNetMap.set(r.docNo, Number(r.invoiceNetAmount) || 0);
+  });
+  let totalNet = 0;
+  invNetMap.forEach((v) => { totalNet += v; });
+
+  if ($('dumpKpiInvoices')) $('dumpKpiInvoices').textContent = invSet.size.toLocaleString();
+  if ($('dumpKpiRows')) $('dumpKpiRows').textContent = filtered.length.toLocaleString();
+  if ($('dumpKpiSold')) $('dumpKpiSold').textContent = `${sumSoldCs.toLocaleString()} / ${sumSoldPcs.toLocaleString()}`;
+  if ($('dumpKpiNet')) $('dumpKpiNet').textContent = Math.round(totalNet).toLocaleString();
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="19" style="text-align:center;padding:24px;color:#94a3b8;">Koi matching row nahi mili.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.slice(0, 1500).map((r) => `
+    <tr>
+      <td>${r.docNo}</td>
+      <td>${r.docDate}</td>
+      <td>${r.status}</td>
+      <td>${r.dsr}</td>
+      <td>${r.section}</td>
+      <td>${r.popCode}</td>
+      <td>${r.popName}</td>
+      <td>${r.reason}</td>
+      <td>${r.skuCode}</td>
+      <td>${r.skuDescription}</td>
+      <td class="num">${r.ordCs}</td>
+      <td class="num">${r.ordDzn}</td>
+      <td class="num">${r.ordPcs}</td>
+      <td class="num">${r.soldCs}</td>
+      <td class="num">${r.soldDzn}</td>
+      <td class="num">${r.soldPcs}</td>
+      <td class="num">${(Number(r.skuValue) || 0).toFixed(2)}</td>
+      <td class="num">${(Number(r.skuDiscount) || 0).toFixed(2)}</td>
+      <td class="num">${(Number(r.invoiceNetAmount) || 0).toFixed(2)}</td>
+    </tr>
+  `).join('');
+}
+
+function getTrkBaseRows() {
+  return state.cashMemoStore?.rows || [];
+}
+
+function normPerfSection(s) {
+  return String(s || '')
+    .toUpperCase()
+    .replace(/\bBL\b/g, 'BLOCK')
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+function normPerfDsrKey(s) {
+  return cleanZeroDsrName(s).replace(/\./g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+function buildZeroAndPerfContext() {
+  const bd = state.bookingData || {};
+  const outletRows = bd.outletRows || [];
+  const salesDumpRows = bd.salesDumpRows || [];
+  const targetRows = bd.targetRows || [];
+  const dumpRows = state.cashMemoStore?.rows || [];
+  const dumpInvoices = state.cashMemoStore?.invoices || [];
+
+  if (!state.leaderboardRpdMap || state.leaderboardRpdMap.size === 0) {
+    try { renderDsrLeaderboard(); } catch {}
+  }
+
+  const invSecMap = new Map();
+  for (const inv of dumpInvoices) {
+    if (inv?.docNo && inv?.section) invSecMap.set(String(inv.docNo), String(inv.section).trim());
+  }
+
+  const outletsByDsr = new Map();
+  const outletsByDsrSec = new Map();
+  const outletMetaByDsrPop = new Map();
+  const prevActiveByDsr = new Map();
+  const prevActiveByDsrBrand = new Map();
+  const allBrandsSet = new Set();
+  const skuToBrand = new Map();
+  const brandKeywords = [];
+
+  for (const r of targetRows) {
+    if (r.brand) allBrandsSet.add(String(r.brand).trim());
+  }
+
+  for (const r of outletRows) {
+    const cleanPop = standardizePop(r.popCode || r.popLongCode || '');
+    const dsr = cleanZeroDsrName(r.dsr);
+    if (!cleanPop || !dsr) continue;
+    const rawSec = String(r.section || '').trim();
+    const nSec = normPerfSection(rawSec);
+
+    if (!outletsByDsr.has(dsr)) outletsByDsr.set(dsr, new Set());
+    outletsByDsr.get(dsr).add(cleanPop);
+
+    outletMetaByDsrPop.set(`${dsr}||${cleanPop}`, {
+      popCode: String(r.popCode || cleanPop).trim(),
+      popName: String(r.popName || '').trim(),
+      section: rawSec,
+      normSec: nSec
+    });
+
+    if (rawSec) {
+      const k = `${dsr}||${rawSec.toUpperCase()}`;
+      if (!outletsByDsrSec.has(k)) outletsByDsrSec.set(k, new Set());
+      outletsByDsrSec.get(k).add(cleanPop);
+    }
+    if (nSec) {
+      const nk = `${dsr}||NORM:${nSec}`;
+      if (!outletsByDsrSec.has(nk)) outletsByDsrSec.set(nk, new Set());
+      outletsByDsrSec.get(nk).add(cleanPop);
+    }
+  }
+
+  for (const r of salesDumpRows) {
+    const skuCode = String(r.skuCode || r.sku || '').trim();
+    const bName = String(r.brand || '').trim();
+    if (bName) {
+      allBrandsSet.add(bName);
+      if (skuCode && !skuToBrand.has(skuCode)) skuToBrand.set(skuCode, bName);
+    }
+    if ((r.qtyCtn || 0) <= 0) continue;
+    const cleanPop = standardizePop(r.pop);
+    const rawSaleUpper = String(r.dsr || '').trim().toUpperCase();
+    const mappedSaleDsr = rawSaleUpper === 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)'
+      ? 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)'
+      : (mapHistoricalDsrName(r.dsr, r.division) || r.dsr);
+    const dsr = cleanZeroDsrName(mappedSaleDsr);
+    if (!dsr || !cleanPop) continue;
+    if (!prevActiveByDsr.has(dsr)) prevActiveByDsr.set(dsr, new Set());
+    prevActiveByDsr.get(dsr).add(cleanPop);
+    if (bName) {
+      const bk = `${dsr}||${bName}`;
+      if (!prevActiveByDsrBrand.has(bk)) prevActiveByDsrBrand.set(bk, new Set());
+      prevActiveByDsrBrand.get(bk).add(cleanPop);
+    }
+  }
+
+  for (const b of allBrandsSet) {
+    const firstWord = b.split(/\s+/)[0];
+    if (firstWord && firstWord.length >= 3) brandKeywords.push({ brand: b, kw: firstWord.toUpperCase() });
+  }
+  brandKeywords.sort((a, b) => b.brand.length - a.brand.length);
+
+  const resolveDumpBrand = (r) => {
+    const code = String(r.skuCode || '').trim();
+    if (code && skuToBrand.has(code)) return skuToBrand.get(code);
+    const descU = String(r.skuDescription || '').toUpperCase();
+    for (const b of allBrandsSet) {
+      if (descU.includes(b.toUpperCase())) return b;
+    }
+    for (const item of brandKeywords) {
+      if (descU.includes(item.kw)) return item.brand;
+    }
+    return 'OTHER';
+  };
+
+  // RPD per DSR directly from DSR Leaderboard cache
+  const rpdByDsr = new Map();
+  const lbMap = state.leaderboardRpdMap || new Map();
+  for (const [k, v] of lbMap.entries()) {
+    rpdByDsr.set(k, v);
+  }
+
+  // Dump aggregation by DSR, Today Sections & Brand
+  const dumpActiveByDsr = new Map();
+  const dumpCtnByDsr = new Map();
+  const dumpActiveByDsrBrand = new Map();
+  const dumpCtnByDsrBrand = new Map();
+  const dumpCtnByDsrBrandPop = new Map();
+  const todaySectionsByDsr = new Map();
+
+  for (const r of dumpRows) {
+    const dsr = cleanZeroDsrName(r.dsr);
+    const cleanPop = standardizePop(r.popCode || '');
+    if (!dsr) continue;
+
+    const rawSec = invSecMap.get(String(r.docNo || '')) || r.section || '';
+    const nSec = normPerfSection(rawSec);
+    if (nSec) {
+      if (!todaySectionsByDsr.has(dsr)) todaySectionsByDsr.set(dsr, new Set());
+      todaySectionsByDsr.get(dsr).add(nSec);
+    }
+
+    const cs = Number(r.soldCs) || 0;
+    const dzn = Number(r.soldDzn) || 0;
+    const pcs = Number(r.soldPcs) || 0;
+    const pack = parseSkuPackPerCtn(r.skuDescription);
+    const rowPcs = (pack > 0 ? cs * pack : cs) + dzn + pcs;
+    if (rowPcs <= 0) continue;
+    const rowCtn = pack > 0 ? (rowPcs / pack) : cs;
+
+    dumpCtnByDsr.set(dsr, (dumpCtnByDsr.get(dsr) || 0) + rowCtn);
+    if (cleanPop) {
+      if (!dumpActiveByDsr.has(dsr)) dumpActiveByDsr.set(dsr, new Set());
+      dumpActiveByDsr.get(dsr).add(cleanPop);
+    }
+    const brand = resolveDumpBrand(r);
+    allBrandsSet.add(brand);
+    const bk = `${dsr}||${brand}`;
+    dumpCtnByDsrBrand.set(bk, (dumpCtnByDsrBrand.get(bk) || 0) + rowCtn);
+    if (cleanPop) {
+      if (!dumpActiveByDsrBrand.has(bk)) dumpActiveByDsrBrand.set(bk, new Set());
+      dumpActiveByDsrBrand.get(bk).add(cleanPop);
+      const bpk = `${dsr}||${brand}||${cleanPop}`;
+      dumpCtnByDsrBrandPop.set(bpk, (dumpCtnByDsrBrandPop.get(bpk) || 0) + rowCtn);
+    }
+  }
+
+  // Build Today Outlets set per DSR (ONLY shops in the fetched section(s))
+  const todayOutletsByDsr = new Map();
+  for (const dsr of dumpCtnByDsr.keys()) {
+    const secSet = todaySectionsByDsr.get(dsr) || new Set();
+    const todaySet = new Set();
+    for (const nSec of secSet) {
+      const sOut = outletsByDsrSec.get(`${dsr}||NORM:${nSec}`);
+      if (sOut) sOut.forEach((p) => todaySet.add(p));
+    }
+    if (todaySet.size === 0) {
+      // Fallback to outlets matching dump POPs or all DSR outlets
+      const allOut = outletsByDsr.get(dsr) || new Set();
+      allOut.forEach((p) => todaySet.add(p));
+    }
+    todayOutletsByDsr.set(dsr, todaySet);
+  }
+
+  const getRpdForDsr = (dsr) => {
+    if (rpdByDsr.has(dsr)) return rpdByDsr.get(dsr);
+    const nk = normPerfDsrKey(dsr);
+    for (const [k, v] of rpdByDsr.entries()) {
+      if (normPerfDsrKey(k) === nk) return v;
+    }
+    return 0;
+  };
+
+  return {
+    outletsByDsr,
+    outletsByDsrSec,
+    todayOutletsByDsr,
+    todaySectionsByDsr,
+    outletMetaByDsrPop,
+    prevActiveByDsr,
+    prevActiveByDsrBrand,
+    getRpdForDsr,
+    dumpActiveByDsr,
+    dumpCtnByDsr,
+    dumpActiveByDsrBrand,
+    dumpCtnByDsrBrand,
+    dumpCtnByDsrBrandPop,
+    allBrands: Array.from(allBrandsSet).filter((b) => b !== 'OTHER').sort()
+  };
+}
+
+function syncTrkDropdowns() {
+  const baseRows = getTrkBaseRows();
+  const dsrSel = $('trkDsrSelect');
+  const secSel = $('trkSectionSelect');
+  const popSel = $('trkPopSelect');
+  const skuSel = $('trkSkuSelect');
+  if (!dsrSel || !secSel || !popSel || !skuSel) return;
+
+  const prevDsr = dsrSel.value || 'ALL';
+  const prevSec = secSel.value || 'ALL';
+  const prevPop = popSel.value || 'ALL';
+  const prevSku = skuSel.value || 'ALL';
+
+  const dsrs = Array.from(new Set(baseRows.map((r) => r.dsr).filter(Boolean))).sort();
+  dsrSel.innerHTML = '<option value="ALL">All Saved DSRs</option>' +
+    dsrs.map((d) => `<option value="${String(d).replace(/"/g, '&quot;')}">${d}</option>`).join('');
+  dsrSel.value = dsrs.includes(prevDsr) ? prevDsr : 'ALL';
+
+  const dsrRows = dsrSel.value === 'ALL' ? baseRows : baseRows.filter((r) => r.dsr === dsrSel.value);
+  const secs = Array.from(new Set(dsrRows.map((r) => r.section).filter(Boolean))).sort();
+  secSel.innerHTML = '<option value="ALL">All Sections</option>' +
+    secs.map((s) => `<option value="${String(s).replace(/"/g, '&quot;')}">${s}</option>`).join('');
+  secSel.value = secs.includes(prevSec) ? prevSec : 'ALL';
+
+  const secRows = secSel.value === 'ALL' ? dsrRows : dsrRows.filter((r) => r.section === secSel.value);
+  const popMap = new Map();
+  secRows.forEach((r) => {
+    const key = `${r.popCode || ''}||${r.popName || ''}`;
+    if (!popMap.has(key) && (r.popName || r.popCode)) {
+      popMap.set(key, `${r.popCode ? r.popCode + ' - ' : ''}${r.popName || ''}`);
+    }
+  });
+  const popEntries = Array.from(popMap.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  popSel.innerHTML = '<option value="ALL">All POPs</option>' +
+    popEntries.map(([k, lbl]) => `<option value="${String(k).replace(/"/g, '&quot;')}">${lbl}</option>`).join('');
+  popSel.value = popMap.has(prevPop) ? prevPop : 'ALL';
+
+  const popRows = popSel.value === 'ALL' ? secRows : secRows.filter((r) => `${r.popCode || ''}||${r.popName || ''}` === popSel.value);
+  const skuList = Array.from(new Set(popRows.map((r) => r.skuDescription).filter(Boolean))).sort();
+  skuSel.innerHTML = '<option value="ALL">All SKUs</option>' +
+    skuList.map((s) => `<option value="${String(s).replace(/"/g, '&quot;')}">${s}</option>`).join('');
+  skuSel.value = skuList.includes(prevSku) ? prevSku : 'ALL';
+}
+
+function parseSkuPackPerCtn(desc) {
+  const s = String(desc || '').trim();
+  const parenMatch = s.match(/\([^)]*[xX×]\s*(\d+)\s*\)\s*$/);
+  if (parenMatch) return Number(parenMatch[1]) || 0;
+  const tailMatch = s.match(/[xX×]\s*(\d+)\s*$/);
+  return tailMatch ? (Number(tailMatch[1]) || 0) : 0;
+}
+
+function renderDsrTrackingReport() {
+  const tbody = $('dsrTrackingTbody');
+  if (!tbody) return;
+
+  const baseRows = getTrkBaseRows();
+  const dsrVal = $('trkDsrSelect')?.value || 'ALL';
+  const secVal = $('trkSectionSelect')?.value || 'ALL';
+  const popVal = $('trkPopSelect')?.value || 'ALL';
+  const skuVal = $('trkSkuSelect')?.value || 'ALL';
+  const q = ($('trkSearchInput')?.value || '').trim().toLowerCase();
+
+  const ctx = buildZeroAndPerfContext();
+
+  const targetDsrs = dsrVal === 'ALL'
+    ? Array.from(new Set(baseRows.map((r) => cleanZeroDsrName(r.dsr)).filter(Boolean)))
+    : [cleanZeroDsrName(dsrVal)];
+
+  let zeroShopsCount = 0;
+  let zeroActivatedCount = 0;
+  targetDsrs.forEach((d) => {
+    const outSet = (secVal !== 'ALL')
+      ? (ctx.outletsByDsrSec.get(`${d}||NORM:${normPerfSection(secVal)}`) || ctx.outletsByDsr.get(d) || new Set())
+      : (ctx.todayOutletsByDsr.get(d) || ctx.outletsByDsr.get(d) || new Set());
+    const prevSet = ctx.prevActiveByDsr.get(d) || new Set();
+    const dumpSet = ctx.dumpActiveByDsr.get(d) || new Set();
+    outSet.forEach((p) => {
+      if (!prevSet.has(p)) {
+        zeroShopsCount++;
+        if (dumpSet.has(p)) zeroActivatedCount++;
+      }
+    });
+  });
+
+  if ($('trkZeroSummary')) {
+    $('trkZeroSummary').innerHTML = zeroShopsCount > 0
+      ? `🔴 Today Section Zero Shops: <b>${zeroShopsCount}</b> &nbsp;|&nbsp; 🟢 Active Ho Gayin (Dump): <b style="color:#16a34a;">${zeroActivatedCount}</b> &nbsp;|&nbsp; ⏳ Baqi Zero: <b style="color:#dc2626;">${zeroShopsCount - zeroActivatedCount}</b>`
+      : 'ℹ️ Zero Purchase link dekhne ke liye Outlet List (SHOPDATA) aur Sales Dump sync hona zaroori hai.';
+  }
+
+  const filtered = baseRows.filter((r) => {
+    if (dsrVal !== 'ALL' && r.dsr !== dsrVal) return false;
+    if (secVal !== 'ALL' && r.section !== secVal) return false;
+    if (popVal !== 'ALL' && `${r.popCode || ''}||${r.popName || ''}` !== popVal) return false;
+    if (skuVal !== 'ALL' && r.skuDescription !== skuVal) return false;
+    const soldTotal = (Number(r.soldCs) || 0) + (Number(r.soldDzn) || 0) + (Number(r.soldPcs) || 0);
+    if (soldTotal <= 0) return false;
+    if (q && !`${r.skuCode} ${r.skuDescription} ${r.popName} ${r.popCode}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const aggMap = new Map();
+  const popSet = new Set();
+  const skuSet = new Set();
+  let totPcsAll = 0, totCtnAll = 0, totVal = 0;
+
+  filtered.forEach((r) => {
+    const k = `${r.dsr}||${r.section}||${r.popCode}||${r.popName}||${r.skuCode}||${r.skuDescription}`;
+    let acc = aggMap.get(k);
+    if (!acc) {
+      const cDsr = cleanZeroDsrName(r.dsr);
+      const cPop = standardizePop(r.popCode || '');
+      const outSet = ctx.outletsByDsr.get(cDsr) || new Set();
+      const prevSet = ctx.prevActiveByDsr.get(cDsr) || new Set();
+      let zeroStatus = 'Active';
+      if (outSet.size > 0) {
+        zeroStatus = !prevSet.has(cPop) ? 'Zero → Active' : 'Already Active';
+      }
+      acc = {
+        dsr: r.dsr || '',
+        section: r.section || '',
+        popCode: r.popCode || '',
+        popName: r.popName || '',
+        zeroStatus,
+        skuCode: r.skuCode || '',
+        skuDescription: r.skuDescription || '',
+        packPerCtn: parseSkuPackPerCtn(r.skuDescription),
+        soldPcsTotal: 0,
+        ctnQty: 0,
+        skuValue: 0,
+        docs: new Set()
+      };
+      aggMap.set(k, acc);
+    }
+    const cs = Number(r.soldCs) || 0;
+    const dzn = Number(r.soldDzn) || 0;
+    const pcs = Number(r.soldPcs) || 0;
+    const pack = acc.packPerCtn;
+    const rowPcs = (pack > 0 ? cs * pack : cs) + dzn + pcs;
+    const rowCtn = pack > 0 ? (rowPcs / pack) : cs;
+    const val = (Number(r.skuValue) || 0) > 0 ? Number(r.skuValue) : (Number(r.skuDiscount) > 0 ? Number(r.skuDiscount) : 0);
+
+    acc.soldPcsTotal += rowPcs;
+    acc.ctnQty += rowCtn;
+    acc.skuValue += val;
+    if (r.docNo) acc.docs.add(r.docNo);
+
+    if (r.popCode || r.popName) popSet.add(`${r.popCode}||${r.popName}`);
+    if (r.skuCode) skuSet.add(r.skuCode);
+    totPcsAll += rowPcs;
+    totCtnAll += rowCtn;
+    totVal += val;
+  });
+
+  const outRows = Array.from(aggMap.values()).map((a) => ({
+    ...a,
+    invoiceCount: a.docs.size
+  })).sort((a, b) => (a.popName || '').localeCompare(b.popName || '') || b.ctnQty - a.ctnQty);
+  state.dsrTrackingRows = outRows;
+
+  if ($('trkKpiPops')) $('trkKpiPops').textContent = popSet.size.toLocaleString();
+  if ($('trkKpiSkus')) $('trkKpiSkus').textContent = skuSet.size.toLocaleString();
+  if ($('trkKpiSold')) $('trkKpiSold').textContent = `${totPcsAll.toLocaleString()} / ${totCtnAll.toFixed(2)}`;
+  if ($('trkKpiValue')) $('trkKpiValue').textContent = Math.round(totVal).toLocaleString();
+
+  if (!outRows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:24px;color:#94a3b8;">Selected filters par koi Sold SKU nahi mila.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = outRows.slice(0, 1500).map((r) => {
+    const badge = r.zeroStatus === 'Zero → Active'
+      ? '<span style="background:#dcfce7;color:#15803d;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;">🟢 Zero → Active</span>'
+      : '<span style="background:#e0f2fe;color:#0369a1;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;">Active</span>';
+    return `
+    <tr>
+      <td>${r.popCode}</td>
+      <td>${r.popName}</td>
+      <td>${badge}</td>
+      <td>${r.skuDescription}</td>
+      <td class="num">${r.soldPcsTotal}</td>
+      <td class="num">${r.ctnQty.toFixed(2)}</td>
+      <td class="num">${r.invoiceCount}</td>
+    </tr>`;
+  }).join('');
+}
+
+state.perfExportData = { dsrRows: [], brandRows: [] };
+state.perfModalData = { brand: '', shops: [], filter: 'ALL' };
+
+function renderPerfBrandModalRows() {
+  const tbody = $('perfBrandModalTbody');
+  if (!tbody) return;
+  const f = state.perfModalData.filter || 'ALL';
+  const rows = (state.perfModalData.shops || []).filter((s) => f === 'ALL' || s.statusKey === f);
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;color:#94a3b8;">Is filter mein koi shop nahi hai.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map((s) => {
+    const badge = s.statusKey === 'ZERO_ACTIVE'
+      ? '<span style="background:#dcfce7;color:#15803d;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">🟢 Zero → Active</span>'
+      : s.statusKey === 'STILL_ZERO'
+        ? '<span style="background:#fee2e2;color:#b91c1c;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">🔴 Still Zero</span>'
+        : '<span style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;">🔵 Already Active</span>';
+    return `
+    <tr>
+      <td>${s.popCode}</td>
+      <td>${s.popName}</td>
+      <td>${s.section}</td>
+      <td>${badge}</td>
+      <td class="num">${s.dumpCtn > 0 ? s.dumpCtn.toFixed(2) : '0.00'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function openPerfBrandModal(brandName, targetDsrs, ctx) {
+  const modal = $('perfBrandModal');
+  if (!modal) return;
+  const shops = [];
+  let zeroAct = 0, stillZero = 0, alreadyAct = 0;
+
+  for (const d of targetDsrs) {
+    const outSet = ctx.todayOutletsByDsr.get(d) || new Set();
+    const prevB = ctx.prevActiveByDsrBrand.get(`${d}||${brandName}`) || new Set();
+    const dumpB = ctx.dumpActiveByDsrBrand.get(`${d}||${brandName}`) || new Set();
+
+    outSet.forEach((cleanPop) => {
+      const meta = ctx.outletMetaByDsrPop.get(`${d}||${cleanPop}`) || { popCode: cleanPop, popName: '', section: '' };
+      const dumpCtn = ctx.dumpCtnByDsrBrandPop.get(`${d}||${brandName}||${cleanPop}`) || 0;
+      const wasPrev = prevB.has(cleanPop);
+      const isDump = dumpB.has(cleanPop);
+      let statusKey = 'STILL_ZERO';
+      if (!wasPrev && isDump) {
+        statusKey = 'ZERO_ACTIVE';
+        zeroAct++;
+      } else if (wasPrev) {
+        statusKey = 'ALREADY_ACTIVE';
+        alreadyAct++;
+      } else {
+        stillZero++;
+      }
+      shops.push({
+        popCode: meta.popCode,
+        popName: meta.popName,
+        section: meta.section,
+        statusKey,
+        dumpCtn
+      });
+    });
+  }
+
+  const order = { ZERO_ACTIVE: 0, STILL_ZERO: 1, ALREADY_ACTIVE: 2 };
+  shops.sort((a, b) => (order[a.statusKey] - order[b.statusKey]) || a.popName.localeCompare(b.popName));
+
+  state.perfModalData = { brand: brandName, shops, filter: 'ALL' };
+  if ($('perfBrandModalTitle')) $('perfBrandModalTitle').textContent = `${brandName} — Today Section Shop Details`;
+  if ($('perfBrandModalSubtitle')) {
+    $('perfBrandModalSubtitle').textContent = `Today Outlets: ${shops.length} | 🟢 Zero → Active: ${zeroAct} | 🔴 Still Zero: ${stillZero} | 🔵 Already Active: ${alreadyAct}`;
+  }
+  document.querySelectorAll('.perf-modal-filter').forEach((btn) => {
+    btn.classList.toggle('btn-primary', btn.dataset.filter === 'ALL');
+    btn.classList.toggle('btn-secondary', btn.dataset.filter !== 'ALL');
+  });
+  renderPerfBrandModalRows();
+  modal.classList.remove('hidden');
+}
+
+function renderDsrPerformanceReport() {
+  const dsrTbody = $('perfDsrTbody');
+  const brandTbody = $('perfBrandTbody');
+  if (!dsrTbody || !brandTbody) return;
+
+  const ctx = buildZeroAndPerfContext();
+  const savedDsrs = Array.from(ctx.dumpCtnByDsr.keys()).sort();
+
+  const perfSel = $('perfDsrSelect');
+  if (perfSel) {
+    const prev = perfSel.value || 'ALL';
+    perfSel.innerHTML = '<option value="ALL">All Saved DSRs</option>' +
+      savedDsrs.map((d) => `<option value="${String(d).replace(/"/g, '&quot;')}">${d}</option>`).join('');
+    perfSel.value = savedDsrs.includes(prev) ? prev : 'ALL';
+  }
+
+  const dsrFilter = perfSel?.value || 'ALL';
+  const brandQ = ($('perfBrandSearch')?.value || '').trim().toLowerCase();
+  const targetDsrs = dsrFilter === 'ALL' ? savedDsrs : [dsrFilter];
+
+  const dsrRows = [];
+  let sumOutlets = 0, sumPrevZero = 0, sumZeroAct = 0, sumRpd = 0, sumHit = 0, sumUnique = 0;
+
+  for (const d of targetDsrs) {
+    const outSet = ctx.todayOutletsByDsr.get(d) || new Set();
+    const prevSet = ctx.prevActiveByDsr.get(d) || new Set();
+    const dumpSet = ctx.dumpActiveByDsr.get(d) || new Set();
+
+    let prevZero = 0;
+    let zeroActivated = 0;
+    let uniqueActive = 0;
+
+    outSet.forEach((p) => {
+      const isPrev = prevSet.has(p);
+      const isDump = dumpSet.has(p);
+      if (!isPrev) {
+        prevZero++;
+        if (isDump) zeroActivated++;
+      }
+      if (isPrev || isDump) uniqueActive++;
+    });
+
+    const remZero = prevZero - zeroActivated;
+    const todayOutlets = outSet.size;
+    const rpd = ctx.getRpdForDsr(d);
+    const hit = ctx.dumpCtnByDsr.get(d) || 0;
+    const rpdPct = rpd > 0 ? (hit / rpd) * 100 : 0;
+    const uniquePct = todayOutlets > 0 ? (uniqueActive / todayOutlets) * 100 : 0;
+
+    sumOutlets += todayOutlets;
+    sumPrevZero += prevZero;
+    sumZeroAct += zeroActivated;
+    sumRpd += rpd;
+    sumHit += hit;
+    sumUnique += uniqueActive;
+
+    dsrRows.push({
+      dsr: d,
+      todayOutlets,
+      prevZero,
+      zeroActivated,
+      remZero,
+      rpd,
+      hit,
+      rpdPct,
+      uniqueActive,
+      uniquePct
+    });
+  }
+
+  const brandRows = [];
+  let activeBrandsCount = 0;
+  for (const brand of ctx.allBrands) {
+    if (brandQ && !brand.toLowerCase().includes(brandQ)) continue;
+    let todayOutlets = 0, prevAct = 0, prevZero = 0, zeroAct = 0, todayDumpAct = 0, totUnique = 0, dumpCtn = 0;
+    for (const d of targetDsrs) {
+      const outSet = ctx.todayOutletsByDsr.get(d) || new Set();
+      const prevB = ctx.prevActiveByDsrBrand.get(`${d}||${brand}`) || new Set();
+      const dumpB = ctx.dumpActiveByDsrBrand.get(`${d}||${brand}`) || new Set();
+      dumpCtn += ctx.dumpCtnByDsrBrand.get(`${d}||${brand}`) || 0;
+
+      todayOutlets += outSet.size;
+      outSet.forEach((p) => {
+        const isPrev = prevB.has(p);
+        const isDump = dumpB.has(p);
+        if (isPrev) prevAct++;
+        else {
+          prevZero++;
+          if (isDump) zeroAct++;
+        }
+        if (isDump) todayDumpAct++;
+        if (isPrev || isDump) totUnique++;
+      });
+    }
+    if (dumpCtn > 0) activeBrandsCount++;
+    const todayUniquePct = todayOutlets > 0 ? (todayDumpAct / todayOutlets) * 100 : 0;
+    const totalUniquePct = todayOutlets > 0 ? (totUnique / todayOutlets) * 100 : 0;
+    brandRows.push({ brand, todayOutlets, prevAct, prevZero, zeroAct, totUnique, todayUniquePct, totalUniquePct, dumpCtn });
+  }
+  brandRows.sort((a, b) => b.dumpCtn - a.dumpCtn || b.totalUniquePct - a.totalUniquePct);
+
+  const zeroPct = sumPrevZero > 0 ? (sumZeroAct / sumPrevZero) * 100 : 0;
+  const rpdHitPct = sumRpd > 0 ? (sumHit / sumRpd) * 100 : 0;
+  const totUniquePct = sumOutlets > 0 ? (sumUnique / sumOutlets) * 100 : 0;
+
+  if ($('perfKpiZero')) $('perfKpiZero').textContent = `${sumZeroAct} / ${sumPrevZero} (${zeroPct.toFixed(1)}%)`;
+  if ($('perfKpiRpd')) $('perfKpiRpd').textContent = `${sumHit.toFixed(1)} / ${sumRpd.toFixed(1)} (${rpdHitPct.toFixed(1)}%)`;
+  if ($('perfKpiUnique')) $('perfKpiUnique').textContent = `${totUniquePct.toFixed(1)}% (${sumUnique}/${sumOutlets})`;
+  if ($('perfKpiBrands')) $('perfKpiBrands').textContent = String(activeBrandsCount);
+
+  state.perfExportData = {
+    dsrRows: dsrRows.map((r) => ({
+      DSR: r.dsr, 'Today Outlets': r.todayOutlets, 'Prev Zero': r.prevZero,
+      'Zero -> Active': r.zeroActivated, 'Rem. Zero': r.remZero,
+      'RPD (CTN)': Number(r.rpd.toFixed(2)), 'Hit (CTN)': Number(r.hit.toFixed(2)),
+      'RPD Hit %': Number(r.rpdPct.toFixed(1)), 'Unique Active': r.uniqueActive,
+      'Unique Cov %': Number(r.uniquePct.toFixed(1))
+    })),
+    brandRows: brandRows.map((b) => ({
+      Brand: b.brand, 'Today Outlets': b.todayOutlets, 'Prev Active': b.prevAct,
+      'Prev Zero': b.prevZero, 'Zero -> Active': b.zeroAct,
+      'Total Unique Active': b.totUnique,
+      'Today Unique %': Number(b.todayUniquePct.toFixed(1)),
+      'Total Unique %': Number(b.totalUniquePct.toFixed(1)),
+      'Dump CTN': Number(b.dumpCtn.toFixed(2))
+    }))
+  };
+
+  dsrTbody.innerHTML = dsrRows.length
+    ? dsrRows.map((r) => `
+      <tr>
+        <td><b>${r.dsr}</b></td>
+        <td class="num">${r.todayOutlets}</td>
+        <td class="num">${r.prevZero}</td>
+        <td class="num" style="color:#16a34a;font-weight:700;">${r.zeroActivated}</td>
+        <td class="num" style="color:#dc2626;">${r.remZero}</td>
+        <td class="num">${r.rpd.toFixed(2)}</td>
+        <td class="num"><b>${r.hit.toFixed(2)}</b></td>
+        <td class="num"><b>${r.rpdPct.toFixed(1)}%</b></td>
+        <td class="num">${r.uniqueActive}</td>
+        <td class="num"><b>${r.uniquePct.toFixed(1)}%</b></td>
+      </tr>`).join('')
+    : '<tr><td colspan="10" style="text-align:center;padding:20px;color:#94a3b8;">Pehle Dump Data me kisi DSR ka data fetch karein.</td></tr>';
+
+  brandTbody.innerHTML = brandRows.length
+    ? brandRows.map((b) => `
+      <tr data-brand="${String(b.brand).replace(/"/g, '&quot;')}" style="cursor:pointer;" title="Double-click to view Today Section Zero &amp; Active shops">
+        <td><b>${b.brand}</b></td>
+        <td class="num">${b.todayOutlets}</td>
+        <td class="num">${b.prevAct}</td>
+        <td class="num">${b.prevZero}</td>
+        <td class="num" style="color:#16a34a;font-weight:700;">${b.zeroAct}</td>
+        <td class="num">${b.totUnique}</td>
+        <td class="num" style="color:#2563eb;font-weight:700;">${b.todayUniquePct.toFixed(1)}%</td>
+        <td class="num"><b>${b.totalUniquePct.toFixed(1)}%</b></td>
+        <td class="num">${b.dumpCtn.toFixed(2)}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="9" style="text-align:center;padding:20px;color:#94a3b8;">Koi brand data nahi mila.</td></tr>';
+
+  brandTbody.querySelectorAll('tr[data-brand]').forEach((tr) => {
+    tr.addEventListener('dblclick', () => {
+      openPerfBrandModal(tr.dataset.brand, targetDsrs, ctx);
+    });
+  });
+}
+
+async function refreshCashMemoStoreFromDisk() {
+  if (!window.api?.loadCashMemoStore) return;
+  const res = await window.api.loadCashMemoStore();
+  if (res?.ok) {
+    state.cashMemoStore = {
+      backupFolder: res.backupFolder || '',
+      invoices: res.invoices || [],
+      rows: res.rows || []
+    };
+    updateDumpSavedBadge();
+    if (!(state.cashMemoDump.rows || []).length && state.cashMemoStore.rows.length) {
+      state.cashMemoDump = {
+        fromDate: '',
+        toDate: '',
+        invoices: state.cashMemoStore.invoices,
+        rows: state.cashMemoStore.rows
+      };
+      renderDumpDataReport();
+    }
+    syncTrkDropdowns();
+    renderDsrTrackingReport();
+    renderDsrPerformanceReport();
+  }
+}
+
+function initDumpDataTab() {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  if ($('dumpFromDate') && !$('dumpFromDate').value) $('dumpFromDate').value = todayIso;
+  if ($('dumpToDate') && !$('dumpToDate').value) $('dumpToDate').value = todayIso;
+
+  const toDdMmYyyy = (iso) => {
+    if (!iso || !iso.includes('-')) return '';
+    const [y, m, d] = iso.split('-');
+    return `${d}/${m}/${y}`;
+  };
+
+  setTimeout(() => refreshCashMemoStoreFromDisk(), 120);
+
+  window.api?.onCashMemoDumpProgress?.((p) => {
+    if ($('dumpProgressText') && p) {
+      $('dumpProgressText').textContent = `⏳ Scraping invoice ${p.current} / ${p.total} (Doc #${p.docNo})...`;
+    }
+  });
+
+  $('dumpSearchInput')?.addEventListener('input', renderDumpDataReport);
+
+  const switchMainTab = (tabName) => {
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabName}`));
+  };
+
+  document.querySelector('.tab-btn[data-tab="dsrtracking"]')?.addEventListener('click', () => {
+    syncTrkDropdowns();
+    renderDsrTrackingReport();
+  });
+  $('btnOpenDsrPerformance')?.addEventListener('click', () => {
+    switchMainTab('dsrperformance');
+    renderDsrPerformanceReport();
+  });
+  $('btnDashOpenDsrPerf')?.addEventListener('click', () => {
+    switchMainTab('dsrperformance');
+    renderDsrPerformanceReport();
+  });
+  document.querySelector('.tab-btn[data-tab="dsrperformance"]')?.addEventListener('click', () => {
+    renderDsrPerformanceReport();
+  });
+  $('btnBackToTracking')?.addEventListener('click', () => {
+    switchMainTab('dsrtracking');
+    syncTrkDropdowns();
+    renderDsrTrackingReport();
+  });
+
+  $('trkDsrSelect')?.addEventListener('change', () => { syncTrkDropdowns(); renderDsrTrackingReport(); });
+  $('trkSectionSelect')?.addEventListener('change', () => { syncTrkDropdowns(); renderDsrTrackingReport(); });
+  $('trkPopSelect')?.addEventListener('change', () => { syncTrkDropdowns(); renderDsrTrackingReport(); });
+  $('trkSkuSelect')?.addEventListener('change', renderDsrTrackingReport);
+  $('trkSearchInput')?.addEventListener('input', renderDsrTrackingReport);
+
+  $('perfDsrSelect')?.addEventListener('change', renderDsrPerformanceReport);
+  $('perfBrandSearch')?.addEventListener('input', renderDsrPerformanceReport);
+  $('btnClosePerfBrandModal')?.addEventListener('click', () => $('perfBrandModal')?.classList.add('hidden'));
+  $('perfBrandModalBackdrop')?.addEventListener('click', () => $('perfBrandModal')?.classList.add('hidden'));
+  document.querySelectorAll('.perf-modal-filter').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.perfModalData.filter = btn.dataset.filter || 'ALL';
+      document.querySelectorAll('.perf-modal-filter').forEach((b) => {
+        b.classList.toggle('btn-primary', b === btn);
+        b.classList.toggle('btn-secondary', b !== btn);
+      });
+      renderPerfBrandModalRows();
+    });
+  });
+
+  $('btnExportPerfExcel')?.addEventListener('click', async () => {
+    if (!window.api?.exportDsrPerformanceExcel) return;
+    const dsr = $('perfDsrSelect')?.value || 'ALL';
+    const label = dsr === 'ALL' ? 'DSR_Performance_All' : `DSR_Performance_${dsr}`;
+    const res = await window.api.exportDsrPerformanceExcel({ ...state.perfExportData, label });
+    if (res?.ok) showToast('✅ DSR Performance Excel Exported!');
+    else if (!res?.canceled) showToast(res?.error || 'Export failed');
+  });
+
+  $('btnSetDumpBackupFolder')?.addEventListener('click', async () => {
+    if (!window.api?.selectDumpBackupFolder) return;
+    const res = await window.api.selectDumpBackupFolder();
+    if (res?.ok) {
+      state.cashMemoStore.backupFolder = res.backupFolder;
+      updateDumpSavedBadge();
+      showToast('📁 Backup folder save ho gaya! Ab har fetch par backup yahan save hoga.');
+    }
+  });
+
+  $('btnExportTrkExcel')?.addEventListener('click', async () => {
+    if (!window.api?.exportDsrTrackingExcel) return;
+    const dsr = $('trkDsrSelect')?.value || 'ALL';
+    const label = dsr === 'ALL' ? 'DSR_Tracking_All' : `DSR_Tracking_${dsr}`;
+    const res = await window.api.exportDsrTrackingExcel({ rows: state.dsrTrackingRows || [], label });
+    if (res?.ok) showToast('✅ DSR Tracking Excel Exported!');
+    else if (!res?.canceled) showToast(res?.error || 'Export failed');
+  });
+
+  $('btnLoadDumpFilters')?.addEventListener('click', async () => {
+    if (!window.api?.fetchCashMemoFilters) return;
+    const btn = $('btnLoadDumpFilters');
+    const prev = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Loading...';
+    if ($('dumpProgressText')) $('dumpProgressText').textContent = '⏳ S&D Pro se PJP, Section aur Type filters load ho rahe hain...';
+    try {
+      const res = await window.api.fetchCashMemoFilters({ showBrowser: Boolean($('dumpShowBrowserChk')?.checked) });
+      if (!res?.ok) {
+        showToast('Filter load failed: ' + (res?.error || 'Unknown'));
+        if ($('dumpProgressText')) $('dumpProgressText').textContent = '❌ ' + (res?.error || 'Filters load nahi ho sake.');
+        return;
+      }
+      const fillSel = (id, list, allLabel) => {
+        const sel = $(id);
+        if (!sel) return;
+        sel.innerHTML = `<option value="ALL">${allLabel}</option>` +
+          (list || []).map((o) => `<option value="${String(o.value).replace(/"/g, '&quot;')}">${o.text}</option>`).join('');
+      };
+      fillSel('dumpPjpSelect', res.pjps, 'All PJPs / DSRs');
+      fillSel('dumpSectionSelect', res.sections, 'All Sections');
+      if (res.cmTypes && res.cmTypes.length) fillSel('dumpCmTypeSelect', res.cmTypes, 'All Types');
+      if ($('dumpProgressText')) $('dumpProgressText').textContent = `✅ Filters loaded! (${res.pjps?.length || 0} PJPs, ${res.sections?.length || 0} Sections)`;
+      showToast('S&D Filters load ho gaye!');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
+  });
+
+  $('btnRunCashMemoDump')?.addEventListener('click', async () => {
+    if (!window.api?.dumpCashMemoData) return;
+    const btn = $('btnRunCashMemoDump');
+    const prev = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Fetching...';
+    const fromDate = toDdMmYyyy($('dumpFromDate')?.value);
+    const toDate = toDdMmYyyy($('dumpToDate')?.value) || fromDate;
+    const payload = {
+      fromDate,
+      toDate,
+      pjpValue: $('dumpPjpSelect')?.value || 'ALL',
+      sectionValue: $('dumpSectionSelect')?.value || 'ALL',
+      cmTypeValue: $('dumpCmTypeSelect')?.value || 'ALL',
+      statusLabel: $('dumpStatusSelect')?.value || 'All',
+      showBrowser: Boolean($('dumpShowBrowserChk')?.checked)
+    };
+    if ($('dumpProgressText')) $('dumpProgressText').textContent = `⏳ S&D Pro se Cash Memos fetch ho rahe hain (${fromDate} -> ${toDate})...`;
+    try {
+      const res = await window.api.dumpCashMemoData(payload);
+      if (!res?.ok) {
+        if ($('dumpProgressText')) $('dumpProgressText').textContent = '❌ ' + (res?.error || 'Dump failed');
+        showToast(res?.error || 'Dump failed');
+        return;
+      }
+      state.cashMemoDump = {
+        fromDate: res.fromDate,
+        toDate: res.toDate,
+        invoices: res.invoices || [],
+        rows: res.rows || []
+      };
+      renderDumpDataReport();
+      await refreshCashMemoStoreFromDisk();
+      if ($('dumpProgressText')) $('dumpProgressText').textContent = `✅ Saved & Ready: ${res.rows?.length || 0} SKU rows across ${res.invoices?.length || 0} invoices (${res.fromDate} -> ${res.toDate})`;
+      showToast(`✅ ${res.rows?.length || 0} SKU rows fetch aur save ho gayin!`);
+    } catch (err) {
+      if ($('dumpProgressText')) $('dumpProgressText').textContent = '❌ ' + err.message;
+      showToast('Error: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
+  });
+
+  $('btnExportDumpExcel')?.addEventListener('click', async () => {
+    if (!window.api?.exportCashMemoExcel) return;
+    const res = await window.api.exportCashMemoExcel(state.cashMemoDump);
+    if (res?.ok) showToast('✅ Excel Exported!');
+    else if (!res?.canceled) showToast(res?.error || 'Export failed');
+  });
+}
+initDumpDataTab();

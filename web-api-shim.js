@@ -189,6 +189,15 @@
     async selectWatchFolder() { return { canceled: true }; },
     async clearWatchFolder() { return { ok: true }; },
     async scanWatchFolder() { return { ok: true }; },
+    async loadCashMemoStore() {
+      return { ok: true, store: lsGet('mf_mobile_cashMemoStore', { recordsByKey: {}, meta: {} }), backupFolder: '' };
+    },
+    async selectDumpBackupFolder() { return { ok: false, error: 'Desktop only' }; },
+    async fetchCashMemoFilters() { return { ok: false, error: 'Desktop only' }; },
+    async dumpCashMemoData() { return { ok: false, error: 'Desktop only' }; },
+    async exportCashMemoExcel() { return { ok: false, error: 'Desktop only' }; },
+    async exportDsrTrackingExcel() { return { ok: false, error: 'Desktop only' }; },
+    async exportDsrPerformanceExcel() { return { ok: false, error: 'Desktop only' }; },
     onPortalReportFetched() {},
     onScheduledAutoSync() {}
   };
