@@ -404,16 +404,15 @@
     ${fills.map((fl) => {
       if (fl === 'NONE') return '<fill><patternFill patternType="none"/></fill>';
       if (fl === 'GRAY125') return '<fill><patternFill patternType="gray125"/></fill>';
-      return `<fill><patternFill patternType="solid"><fgColor rgb="${fl}"/></patternFill></fill>`;
+      return `<fill><patternFill patternType="solid"><fgColor rgb="${fl}"/><bgColor indexed="64"/></patternFill></fill>`;
     }).join('')}
   </fills>
-  <borders count="2">
-    <border><left/><right/><top/><bottom/><diagonal/></border>
-    <border><left style="thin"><color rgb="FFD1D5DB"/></left><right style="thin"><color rgb="FFD1D5DB"/></right><top style="thin"><color rgb="FFD1D5DB"/></top><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border>
+  <borders count="1">
+    <border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border>
   </borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
   <cellXfs count="${xfs.length}">
-    ${xfs.map((x) => `<xf numFmtId="${x.numFmtId}" fontId="${x.fontId}" fillId="${x.fillId}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"${x.numFmtId ? ' applyNumberFormat="1"' : ''}><alignment horizontal="${x.align}" vertical="center"${x.wrap ? ' wrapText="1"' : ''}/></xf>`).join('')}
+    ${xfs.map((x) => `<xf numFmtId="${x.numFmtId}" fontId="${x.fontId}" fillId="${x.fillId}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"${x.numFmtId ? ' applyNumberFormat="1"' : ''}><alignment horizontal="${x.align}" vertical="center"${x.wrap ? ' wrapText="1"' : ''}/></xf>`).join('')}
   </cellXfs>
 </styleSheet>`;
 
