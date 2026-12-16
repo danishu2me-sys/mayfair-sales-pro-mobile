@@ -28,7 +28,31 @@
     <header class="topbar">
       <div class="topbar-row-top">
         <div class="brand-title">
-          <div class="logo-badge">MF</div>
+          <div class="logo-badge logo-badge-svg" title="Mayfair Sales Pro">
+            <svg viewBox="0 0 40 40" width="36" height="36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="mfBg" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#1e3a8a"/>
+                  <stop offset="55%" stop-color="#2563eb"/>
+                  <stop offset="100%" stop-color="#059669"/>
+                </linearGradient>
+                <linearGradient id="mfGold" x1="18" y1="7" x2="35" y2="26" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#fde047"/>
+                  <stop offset="100%" stop-color="#f59e0b"/>
+                </linearGradient>
+              </defs>
+              <rect x="1" y="1" width="38" height="38" rx="10" fill="url(#mfBg)" stroke="rgba(255,255,255,0.38)" stroke-width="1.2"/>
+              <!-- Rising Sales Chart Bars & Arrow -->
+              <rect x="20" y="25" width="3.2" height="7" rx="1" fill="rgba(255,255,255,0.75)"/>
+              <rect x="24.5" y="21" width="3.2" height="11" rx="1" fill="rgba(255,255,255,0.9)"/>
+              <rect x="29" y="16" width="3.2" height="16" rx="1" fill="url(#mfGold)"/>
+              <path d="M19 18L24.5 13L27.5 15L33 9.5M33 9.5H28.8M33 9.5V13.7" stroke="url(#mfGold)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <!-- Salesperson Presenting -->
+              <circle cx="11.5" cy="13.5" r="3.2" fill="#ffffff"/>
+              <path d="M6.5 31.5V22.8C6.5 20.2 8.6 18.2 11.2 18.2H12.2C14.1 18.2 15.7 19.2 16.5 20.8L19.8 18.6" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M9.5 23.5V31.5M13.5 23.5V31.5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+            </svg>
+          </div>
           <div>
             <h1>Mayfair Sales Pro</h1>
             <p class="subtitle">Developer: Danish Rais</p>
@@ -518,7 +542,7 @@
               <span>SHOP LEVEL ZERO PURCHASE DETAILS</span>
               <div style="display: flex; align-items: center; gap: 8px;">
                 <span id="zpVisibleCount" style="font-size: 11px; color: #cbd5e1;">0 shops</span>
-                <button id="btnZeroCopyShops" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
+                <button id="btnZeroCopyShops" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">📊 Export Table</button>
               </div>
             </div>
             <div class="zp-table-wrap">
@@ -544,7 +568,7 @@
               <span>DSR PERFORMANCE SUMMARY</span>
               <div style="display: flex; align-items: center; gap: 8px;">
                 <span style="font-size: 11px; color: #cbd5e1;">Buying Rate %</span>
-                <button id="btnZeroCopyDsr" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
+                <button id="btnZeroCopyDsr" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">📊 Export Table</button>
               </div>
             </div>
             <div class="zp-table-wrap">
@@ -570,7 +594,7 @@
             <span>BRAND PERFORMANCE &amp; ZERO PURCHASE TRACKER</span>
             <div style="display: flex; align-items: center; gap: 8px;">
               <span id="zpBrandVisibleCount" style="font-size: 11px; color: #cbd5e1;">0 shops</span>
-              <button id="btnZeroCopyBrand" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">Copy Table</button>
+              <button id="btnZeroCopyBrand" class="btn btn-secondary btn-sm" type="button" style="padding: 3px 10px; font-size: 11px; background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3);">📊 Export Table</button>
             </div>
           </div>
           <div class="zp-table-wrap">
@@ -1510,6 +1534,32 @@
         </div>
       </div>
 
+
+      <section id="tab-adminpanel" class="tab-panel">
+        <div class="card" style="padding:16px; max-width:560px; margin:0 auto;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <div>
+              <h2 style="margin:0; font-size:18px;">🛠️ Admin Settings (Mobile)</h2>
+              <p class="subtitle" style="margin:2px 0 0;">Password change aur App Cache refresh karein</p>
+            </div>
+            <button id="btnAdminBackDash" class="btn btn-secondary btn-sm" type="button">← Dashboard</button>
+          </div>
+          <div class="card" style="padding:14px; margin-bottom:12px;">
+            <h3 style="margin:0 0 8px; font-size:14px;">🔒 Admin &amp; Portals Password</h3>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <input id="adminNewPinInput" type="password" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:13px;" placeholder="Naya Password (min 4 chars)" autocomplete="off" />
+              <input id="adminConfirmPinInput" type="password" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:13px;" placeholder="Confirm Password" autocomplete="off" />
+              <button id="btnAdminChangePin" class="btn btn-primary btn-sm" type="button" style="font-weight:700;">🔑 Change Password</button>
+              <div id="adminPinStatus" style="font-size:12px; font-weight:700; color:var(--text-muted);"></div>
+            </div>
+          </div>
+          <div class="card" style="padding:14px;">
+            <h3 style="margin:0 0 8px; font-size:14px;">🔄 App Update &amp; Cache Refresh</h3>
+            <p class="subtitle" style="margin:0 0 10px;">Agar naya update show na ho raha ho to cache clear kar ke reload karein.</p>
+            <button id="btnMobileClearCache" class="btn btn-secondary btn-sm" type="button" style="width:100%; font-weight:700;">🧹 Clear Cache &amp; Reload App</button>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 

@@ -3515,29 +3515,69 @@ function initEvents() {
   $('btnZeroCopyShops')?.addEventListener('click', async () => {
     const list = state.lastZeroFilteredShops || [];
     if (list.length === 0) {
-      showToast('Copy karne ke liye koi shop data nahi hai.');
+      showToast('Export karne ke liye koi shop data nahi hai.');
       return;
     }
-    const header = ['POP CODE', 'POP NAME', 'DSR NAME', 'SECTION', 'PURCHASE STATUS', 'ACTIVE BRANDS'].join('\t');
-    const lines = list.map((s) => [s.rawCode, s.popName, s.dsrName, s.section, s.status, s.activeBrands].join('\t'));
-    const tsv = [header, ...lines].join('\n');
-    try {
-      await navigator.clipboard.writeText(tsv);
-    } catch (_) {
-      const ta = document.createElement('textarea');
-      ta.value = tsv;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-    }
     const btn = $('btnZeroCopyShops');
-    if (btn) {
-      const prev = btn.textContent;
-      btn.textContent = `Copied (${list.length})`;
-      setTimeout(() => { btn.textContent = prev; }, 2000);
+    if (!window.api?.exportStyledTableExcel) {
+      showToast('Excel export sirf Desktop app me available hai.');
+      return;
     }
-    showToast(`${list.length.toLocaleString()} shops clipboard par copy ho gayi hain!`);
+    const headers = ['POP CODE', 'POP NAME', 'DSR NAME', 'SECTION', 'PURCHASE STATUS', 'ACTIVE BRANDS'];
+    const colWidths = headers.map((h) => Math.min(46, Math.max(10, h.length + 6.8)));
+    const grid = [
+      headers.map((h) => ({ text: h, bgHex: 'FF1E3A8A', fgHex: 'FFFFFFFF', bold: true, align: 'center', isNumber: false }))
+    ];
+    list.forEach((s, idx) => {
+      const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+      const st = String(s.status || '');
+      const isZero = /zero/i.test(st);
+      const stBg = isZero ? 'FFFEE2E2' : 'FFDCFCE7';
+      const stFg = isZero ? 'FFB91C1C' : 'FF15803D';
+      const vals = [s.rawCode || '', s.popName || '', s.dsrName || '', s.section || '', st, s.activeBrands || ''];
+      vals.forEach((v, cIdx) => {
+        const txt = String(v).replace(/\s+/g, ' ').trim();
+        colWidths[cIdx] = Math.min(46, Math.max(colWidths[cIdx] || 10, txt.length + 3.5));
+      });
+      grid.push([
+        { text: String(vals[0]), bgHex: rowBg, fgHex: 'FF0F172A', bold: false, align: 'left', isNumber: false },
+        { text: String(vals[1]), bgHex: rowBg, fgHex: 'FF0F172A', bold: false, align: 'left', isNumber: false },
+        { text: String(vals[2]), bgHex: rowBg, fgHex: 'FF0F172A', bold: true, align: 'left', isNumber: false },
+        { text: String(vals[3]), bgHex: rowBg, fgHex: 'FF0F172A', bold: false, align: 'left', isNumber: false },
+        { text: String(vals[4]), bgHex: stBg, fgHex: stFg, bold: true, align: 'center', isNumber: false },
+        { text: String(vals[5]), bgHex: rowBg, fgHex: 'FF0F172A', bold: false, align: 'left', isNumber: false }
+      ]);
+    });
+    grid.push([
+      { text: 'GRAND TOTAL', bgHex: 'FF0F172A', fgHex: 'FFFFFFFF', bold: true, align: 'left', isNumber: false },
+      { text: `Total Shops: ${list.length.toLocaleString()}`, bgHex: 'FF0F172A', fgHex: 'FFFFFFFF', bold: true, align: 'left', isNumber: false },
+      { text: '', bgHex: 'FF0F172A', fgHex: 'FFFFFFFF', bold: true, align: 'left', isNumber: false },
+      { text: '', bgHex: 'FF0F172A', fgHex: 'FFFFFFFF', bold: true, align: 'left', isNumber: false },
+      { text: '', bgHex: 'FF0F172A', fgHex: 'FFFFFFFF', bold: true, align: 'center', isNumber: false },
+      { text: '', bgHex: 'FF0F172A', fgHex: 'FFFFFFFF', bold: true, align: 'left', isNumber: false }
+    ]);
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Exporting...';
+    }
+    const bannered = prependSmartBannerToGrid('Zero_Purchase_Shops', grid, [], colWidths);
+    const res = await window.api.exportStyledTableExcel({
+      fileName: 'Zero_Purchase_Shops',
+      sheetName: 'ZeroPurchaseShops',
+      rows: bannered.grid,
+      merges: bannered.merges,
+      colWidths,
+      headerRowCount: 1 + bannered.bannerRows,
+      footerRowCount: 1
+    });
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = res?.ok ? '✅ Exported!' : '📊 Export Table';
+      if (res?.ok) setTimeout(() => { btn.textContent = '📊 Export Table'; }, 2200);
+    }
+    if (res?.ok) {
+      showToast(`✅ ${list.length.toLocaleString()} shops Excel me export ho gayi hain!`);
+    }
   });
 
   const setKpiPeriodBtn = (activeId) => {
@@ -6758,49 +6798,260 @@ async function initAutoSchedule() {
   });
 }
 
-async function copyHtmlTableToClipboard(tableEl, btnEl) {
-  if (!tableEl) return;
-  const rows = [];
-  const collect = (section) => {
-    if (!section) return;
-    Array.from(section.querySelectorAll('tr')).forEach((tr) => {
-      if (getComputedStyle(tr).display === 'none') return;
-      const cells = Array.from(tr.children).map((td) =>
-        String(td.innerText || td.textContent || '').replace(/[\r\n\t]+/g, ' ').trim()
-      );
-      if (cells.some((c) => c !== '')) rows.push(cells.join('\t'));
-    });
-  };
-  collect(tableEl.querySelector('thead'));
-  collect(tableEl.querySelector('tbody'));
-  collect(tableEl.querySelector('tfoot'));
+function cssRgbToArgbHex(rgbStr) {
+  const m = String(rgbStr || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+  if (!m) return '';
+  if (m[4] !== undefined && parseFloat(m[4]) === 0) return '';
+  const r = Number(m[1]).toString(16).padStart(2, '0').toUpperCase();
+  const g = Number(m[2]).toString(16).padStart(2, '0').toUpperCase();
+  const b = Number(m[3]).toString(16).padStart(2, '0').toUpperCase();
+  return `FF${r}${g}${b}`;
+}
 
-  if (rows.length === 0) {
-    showToast('Copy karne ke liye koi table data nahi hai.');
+function parseExcelNumericCell(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt || txt === '-' || txt === '—') return { isNumber: false };
+  if (/^0\d+$/.test(txt)) return { isNumber: false };
+  if (/^-?[\d,]+(?:\.\d+)?%$/.test(txt)) {
+    const n = parseFloat(txt.replace(/[,%]/g, ''));
+    if (Number.isFinite(n)) return { isNumber: true, numVal: n / 100, fmt: 'pct' };
+  }
+  if (/^-?[\d,]+(?:\.\d+)?$/.test(txt)) {
+    const n = parseFloat(txt.replace(/,/g, ''));
+    if (Number.isFinite(n)) {
+      return { isNumber: true, numVal: n, fmt: txt.includes('.') ? 'dec' : 'int' };
+    }
+  }
+  return { isNumber: false };
+}
+
+function buildSmartReportBanner(tableId) {
+  const nowStr = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+  const val = (id) => ($(id)?.value ?? '').trim();
+  const txt = (id) => ($(id)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const selTxt = (id) => {
+    const el = $(id);
+    if (!el || !el.options || el.selectedIndex < 0) return '';
+    return (el.options[el.selectedIndex]?.textContent || el.value || '').trim();
+  };
+
+  let title = '📊 MAYFAIR SALES PRO — REPORT EXPORT';
+  let meta = `Exported: ${nowStr}`;
+
+  if (tableId === 'dsrSummaryTable' || tableId === 'dsrDivisionTable') {
+    const isDiv = tableId === 'dsrDivisionTable';
+    title = `📊 MAYFAIR SALES PRO — ${isDiv ? 'DIVISION WISE TARGET VS ACHIEVEMENT' : 'TARGET VS ACHIEVEMENT SUMMARY (DSR LEADERBOARD)'}`;
+    const tso = selTxt('dsrTabTsoFilter') || 'ALL';
+    const from = val('dsrFromDate') || '-';
+    const to = val('dsrToDate') || '-';
+    const totD = val('dsrTotalDays') || '-';
+    const passD = val('dsrDaysPassed') || '-';
+    const leftD = txt('dsrDaysLeft') || '-';
+    const tgPct = txt('dsrTimeGonePct') || '-';
+    const bInfo = txt('dsrBookingDateInfo');
+    meta = `Filter: ${tso} | Date: ${from} to ${to} | Time Gone: ${passD}/${totD} Days (${tgPct}, ${leftD} Left)${bInfo ? ' | ' + bInfo : ''} | Exported: ${nowStr}`;
+  } else if (tableId === 'brandTable') {
+    title = '📊 MAYFAIR SALES PRO — BRAND TRACKER (SALES MONITORING BOARD KARACHI)';
+    const totD = val('inputWorkingDays') || val('dsrTotalDays') || '-';
+    const passD = val('inputDaysPassed') || val('dsrDaysPassed') || '-';
+    const remD = txt('valRemaining') || '-';
+    const tgPct = txt('valTimeGone') || txt('dsrTimeGonePct') || '-';
+    const tso = selTxt('selectTsoFilter') || 'ALL';
+    const dsr = selTxt('selectDsrFilter') || 'ALL DSR';
+    meta = `Working Days: ${passD}/${totD} (Rem: ${remD}, Time Gone: ${tgPct}) | TSE/TSM: ${tso} | DSR: ${dsr} | Exported: ${nowStr}`;
+  } else if (tableId === 'skuTable') {
+    title = '📊 MAYFAIR SALES PRO — SKU WISE SALES DETAILS';
+    const ds = selTxt('skuDatasetSelect') || 'CM';
+    const br = selTxt('skuBrandFilter') || 'ALL';
+    meta = `Dataset: ${ds} | Brand: ${br} | Exported: ${nowStr}`;
+  } else if (tableId === 'zeroDsrTable' || tableId === 'zeroBrandTable' || tableId === 'Zero_Purchase_Shops') {
+    const sub = tableId === 'zeroDsrTable' ? 'DSR PERFORMANCE SUMMARY' : tableId === 'zeroBrandTable' ? 'BRAND WISE ZERO PURCHASE' : 'SHOP LEVEL ZERO PURCHASE DETAILS';
+    title = `📊 MAYFAIR SALES PRO — ZERO PURCHASE (${sub})`;
+    const dsr = selTxt('zeroDsrFilter') || 'All DSRs';
+    const sec = selTxt('zeroSectionFilter') || 'All Sections';
+    const br = selTxt('zeroBrandFilter') || 'All Brands';
+    meta = `DSR: ${dsr} | Section: ${sec} | Brand: ${br} | Exported: ${nowStr}`;
+  } else if (tableId === 'kpiReportTable') {
+    title = "📊 MAYFAIR SALES PRO — KPI'S PRODUCTIVITY REPORT";
+    const period = state.kpiPeriod === 'lm' ? 'Last Month (LM)' : 'Current Month (CM)';
+    const div = selTxt('kpiDivisionFilter') || 'ALL';
+    const br = selTxt('kpiBrandFilter') || 'ALL';
+    const tso = selTxt('kpiTsoFilter') || 'ALL';
+    meta = `Period: ${period} | Division: ${div} | Brand: ${br} | TSO: ${tso} | Exported: ${nowStr}`;
+  } else if (tableId === 'todayPlanTable' || tableId === 'tpTsePlanTable') {
+    title = `📊 MAYFAIR SALES PRO — TODAY PLAN (${tableId === 'tpTsePlanTable' ? 'TSE / TSM PLAN' : 'CATEGORY ASKING VS BOOKING'})`;
+    const dist = val('todayPlanDistInput') || 'Rehman Enterprises BR2';
+    const dt = val('todayPlanDateInput') || '-';
+    const tgPct = txt('dsrTimeGonePct') || txt('valTimeGone') || '-';
+    meta = `Distributor: ${dist} | Date: ${dt} | Time Gone: ${tgPct} | Exported: ${nowStr}`;
+  } else if (tableId === 'stockReportTable' || tableId === 'stockMissingTable') {
+    title = `📊 MAYFAIR SALES PRO — STOCK REPORT (${tableId === 'stockMissingTable' ? 'MISSING / ZERO STOCK' : 'ALL STOCK'})`;
+    meta = `Stock Analysis | Exported: ${nowStr}`;
+  } else if (tableId === 'dumpDataTable') {
+    title = '📊 MAYFAIR SALES PRO — S&D PRO CASH MEMO DUMP';
+    const badge = txt('dumpSavedBadge') || 'Cash Memo Dump';
+    meta = `${badge} | Exported: ${nowStr}`;
+  } else if (tableId === 'dsrTrackingTable') {
+    title = '📊 MAYFAIR SALES PRO — DSR TRACKING REPORT';
+    const tgPct = txt('dsrTimeGonePct') || txt('valTimeGone') || '-';
+    meta = `Time Gone: ${tgPct} | Exported: ${nowStr}`;
+  } else if (tableId === 'perfDsrTable' || tableId === 'perfBrandTable' || tableId === 'perfBrandModalTable') {
+    const sub = tableId === 'perfBrandModalTable' ? (txt('perfBrandModalTitle') || 'BRAND SHOP DETAILS') : (tableId === 'perfBrandTable' ? 'BRAND-WISE ZERO SHOP ACTIVATION' : 'DSR PERFORMANCE SUMMARY');
+    title = `📊 MAYFAIR SALES PRO — ${sub}`;
+    const dsr = selTxt('perfDsrSelect') || 'All Saved DSRs';
+    const mSub = tableId === 'perfBrandModalTable' ? txt('perfBrandModalSubtitle') : '';
+    meta = `DSR: ${dsr}${mSub ? ' | ' + mSub : ''} | Exported: ${nowStr}`;
+  } else if (tableId === 'dashTopBrandsTable') {
+    title = '📊 MAYFAIR SALES PRO — DASHBOARD TOP PERFORMING BRANDS';
+    const tgPct = txt('dsrTimeGonePct') || txt('valTimeGone') || '-';
+    meta = `Time Gone: ${tgPct} | Exported: ${nowStr}`;
+  }
+
+  return { title, meta };
+}
+
+function prependSmartBannerToGrid(tableId, grid, merges, colWidths) {
+  const numCols = Math.max(1, (grid[0] || []).length, colWidths.length);
+  const { title, meta } = buildSmartReportBanner(tableId);
+  const makeBannerRow = (text, bgHex, fgHex, bold) => {
+    const row = [];
+    for (let c = 0; c < numCols; c++) {
+      row.push({ text: c === 0 ? text : '', bgHex, fgHex, bold, align: 'left', isNumber: false });
+    }
+    return row;
+  };
+  const shiftedMerges = (merges || []).map((m) => ({ r1: m.r1 + 2, c1: m.c1, r2: m.r2 + 2, c2: m.c2 }));
+  if (numCols > 1) {
+    shiftedMerges.unshift({ r1: 1, c1: 0, r2: 1, c2: numCols - 1 });
+    shiftedMerges.unshift({ r1: 0, c1: 0, r2: 0, c2: numCols - 1 });
+  }
+  const newGrid = [
+    makeBannerRow(title, 'FF0F172A', 'FFFFFFFF', true),
+    makeBannerRow(meta, 'FF1E293B', 'FFE2E8F0', false),
+    ...grid
+  ];
+  return { grid: newGrid, merges: shiftedMerges, bannerRows: 2 };
+}
+
+async function exportHtmlTableToStyledExcel(tableEl, btnEl) {
+  if (!tableEl) return;
+  const headRows = Array.from(tableEl.querySelectorAll('thead tr')).filter((tr) => tr.style.display !== 'none');
+  const bodyRows = Array.from(tableEl.querySelectorAll('tbody tr')).filter((tr) => tr.style.display !== 'none');
+  const footRows = Array.from(tableEl.querySelectorAll('tfoot tr')).filter((tr) => tr.style.display !== 'none');
+  const allTrs = [...headRows, ...bodyRows, ...footRows];
+  if (bodyRows.length === 0 && footRows.length === 0) {
+    showToast('Export karne ke liye table me data nahi hai.');
     return;
   }
-  const tsv = rows.join('\n');
-  try {
-    await navigator.clipboard.writeText(tsv);
-  } catch (_) {
-    const ta = document.createElement('textarea');
-    ta.value = tsv;
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    ta.remove();
+
+  if (!window.api?.exportStyledTableExcel) {
+    return copyHtmlTableToClipboard(tableEl, btnEl);
   }
+
+  const grid = [];
+  const occupied = [];
+  const merges = [];
+  const colWidths = [];
+  const lastHeaderIdx = Math.max(0, headRows.length - 1);
+
+  allTrs.forEach((tr, rIdx) => {
+    if (!grid[rIdx]) grid[rIdx] = [];
+    if (!occupied[rIdx]) occupied[rIdx] = [];
+
+    const isHeader = rIdx < headRows.length;
+    const isFooter = rIdx >= headRows.length + bodyRows.length;
+    const trStyle = getComputedStyle(tr);
+    const trBg = cssRgbToArgbHex(trStyle.backgroundColor);
+
+    let cCursor = 0;
+    Array.from(tr.children).forEach((cell) => {
+      while (occupied[rIdx][cCursor]) cCursor++;
+
+      const csLen = Math.max(1, Number(cell.colSpan) || 1);
+      const rsLen = Math.max(1, Number(cell.rowSpan) || 1);
+      const text = (cell.innerText || cell.textContent || '').replace(/\s+/g, ' ').trim();
+      const cs = getComputedStyle(cell);
+      let bgHex = cssRgbToArgbHex(cs.backgroundColor) || trBg;
+      let fgHex = cssRgbToArgbHex(cs.color) || 'FF0F172A';
+
+      const pill = cell.querySelector('span, .pill, .badge, .status-pill, .ach-pill');
+      if (pill) {
+        const ps = getComputedStyle(pill);
+        const pBg = cssRgbToArgbHex(ps.backgroundColor);
+        const pFg = cssRgbToArgbHex(ps.color);
+        if (pBg) bgHex = pBg;
+        if (pFg) fgHex = pFg;
+      }
+
+      if (isHeader && !bgHex) bgHex = 'FF1E3A8A';
+      if (isHeader && bgHex === 'FF1E3A8A') fgHex = 'FFFFFFFF';
+      if (isFooter && !bgHex) bgHex = 'FF0F172A';
+
+      const bold = isHeader || isFooter || parseInt(cs.fontWeight, 10) >= 600 || cs.fontWeight === 'bold';
+      const align = (csLen > 1) ? 'center' : ((cs.textAlign === 'right' || cs.textAlign === 'center') ? cs.textAlign : (isHeader ? 'center' : 'left'));
+      const numInfo = (isHeader || csLen > 1 || (cCursor === 0 && /^0\d+$/.test(text))) ? { isNumber: false } : parseExcelNumericCell(text);
+
+      // Auto-fit column width strictly from single-column cells (with extra room for AutoFilter arrow on last header row)
+      if (csLen === 1) {
+        const pad = (rIdx === lastHeaderIdx) ? 6.8 : 3.5;
+        const estLen = text.length + pad;
+        colWidths[cCursor] = Math.min(46, Math.max(colWidths[cCursor] || 8, estLen));
+      }
+
+      const cellObj = {
+        text,
+        bgHex,
+        fgHex,
+        bold,
+        align: numInfo.isNumber && cs.textAlign !== 'center' ? 'right' : align,
+        ...numInfo
+      };
+
+      for (let rr = 0; rr < rsLen; rr++) {
+        if (!grid[rIdx + rr]) grid[rIdx + rr] = [];
+        if (!occupied[rIdx + rr]) occupied[rIdx + rr] = [];
+        for (let cc = 0; cc < csLen; cc++) {
+          occupied[rIdx + rr][cCursor + cc] = true;
+          grid[rIdx + rr][cCursor + cc] = (rr === 0 && cc === 0)
+            ? cellObj
+            : { text: '', bgHex, fgHex, bold, align, isNumber: false };
+        }
+      }
+
+      if (csLen > 1 || rsLen > 1) {
+        merges.push({ r1: rIdx, c1: cCursor, r2: rIdx + rsLen - 1, c2: cCursor + csLen - 1 });
+      }
+      cCursor += csLen;
+    });
+  });
+
   if (btnEl) {
-    const prev = btnEl.textContent;
-    btnEl.textContent = `Copied (${rows.length})`;
-    setTimeout(() => { btnEl.textContent = prev; }, 2000);
+    btnEl.disabled = true;
+    btnEl.textContent = '⏳ Exporting...';
   }
-  showToast(`Table clipboard par copy ho gaya (${rows.length} rows)!`);
+  const bannered = prependSmartBannerToGrid(tableEl.id || 'Mayfair_Table', grid, merges, colWidths);
+  const res = await window.api.exportStyledTableExcel({
+    fileName: tableEl.id || 'Mayfair_Table',
+    sheetName: (tableEl.id || 'Table').replace(/Table$/i, ''),
+    rows: bannered.grid,
+    merges: bannered.merges,
+    colWidths,
+    headerRowCount: (headRows.length || 1) + bannered.bannerRows,
+    footerRowCount: footRows.length
+  });
+  if (btnEl) {
+    btnEl.disabled = false;
+    btnEl.textContent = res?.ok ? '✅ Exported!' : '📊 Export Table';
+    if (res?.ok) setTimeout(() => { btnEl.textContent = '📊 Export Table'; }, 2200);
+  }
+  if (res?.ok) {
+    showToast(`✅ Styled Excel export ho gaya (${bodyRows.length} rows)!`);
+  }
 }
 
 function initUniversalCopyTableButtons() {
-  $('btnZeroCopyDsr')?.addEventListener('click', () => copyHtmlTableToClipboard($('zeroDsrTable'), $('btnZeroCopyDsr')));
-  $('btnZeroCopyBrand')?.addEventListener('click', () => copyHtmlTableToClipboard($('zeroBrandTable'), $('btnZeroCopyBrand')));
+  $('btnZeroCopyDsr')?.addEventListener('click', () => exportHtmlTableToStyledExcel($('zeroDsrTable'), $('btnZeroCopyDsr')));
+  $('btnZeroCopyBrand')?.addEventListener('click', () => exportHtmlTableToStyledExcel($('zeroBrandTable'), $('btnZeroCopyBrand')));
 
   const targetIds = [
     'dashTopBrandsTable',
@@ -6828,8 +7079,8 @@ function initUniversalCopyTableButtons() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-secondary btn-sm';
-    btn.textContent = 'Copy Table';
-    btn.addEventListener('click', () => copyHtmlTableToClipboard(tbl, btn));
+    btn.textContent = '📊 Export Table';
+    btn.addEventListener('click', () => exportHtmlTableToStyledExcel(tbl, btn));
 
     const panelCard = tbl.closest('.zp-panel-card');
     const panelTitle = panelCard ? panelCard.querySelector('.zp-panel-title') : null;
@@ -7797,3 +8048,50 @@ function initDumpDataTab() {
   });
 }
 initDumpDataTab();
+
+
+// === MOBILE ADMIN PANEL HANDLERS ===
+document.addEventListener('DOMContentLoaded', () => {
+  initUniversalCopyTableButtons();
+  $('btnOpenAdminPanel')?.addEventListener('click', () => {
+    const go = () => {
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+      $('tab-adminpanel')?.classList.add('active');
+    };
+    if (typeof requestPortalsUnlock === 'function') {
+      requestPortalsUnlock(go);
+    } else {
+      go();
+    }
+  });
+  $('btnAdminBackDash')?.addEventListener('click', () => {
+    document.querySelector('[data-tab="dashboard"]')?.click();
+  });
+  $('btnAdminChangePin')?.addEventListener('click', () => {
+    const p1 = String($('adminNewPinInput')?.value || '').trim();
+    const p2 = String($('adminConfirmPinInput')?.value || '').trim();
+    const st = $('adminPinStatus');
+    if (p1.length < 4) { if (st) st.textContent = '⚠️ Password kam az kam 4 characters ka ho.'; return; }
+    if (p1 !== p2) { if (st) st.textContent = '❌ Dono passwords match nahi kar rahe.'; return; }
+    const key = typeof PORTALS_PIN_STORAGE_KEY !== 'undefined' ? PORTALS_PIN_STORAGE_KEY : 'mayfair_portals_pin';
+    localStorage.setItem(key, p1);
+    if ($('adminNewPinInput')) $('adminNewPinInput').value = '';
+    if ($('adminConfirmPinInput')) $('adminConfirmPinInput').value = '';
+    if (st) st.textContent = '✅ Password updated!';
+    if (typeof showToast === 'function') showToast('🔒 Admin & Portals password change ho gaya!');
+  });
+  $('btnMobileClearCache')?.addEventListener('click', async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {}
+    location.reload();
+  });
+});
