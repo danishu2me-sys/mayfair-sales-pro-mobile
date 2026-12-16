@@ -2396,6 +2396,15 @@ function renderKpiReport() {
     return;
   }
 
+  const cmVsLmBadge = (cmV, lmV) => {
+    const cmN = Number(cmV.toFixed(1));
+    const lmN = Number(lmV.toFixed(1));
+    const style = cmN < lmN
+      ? 'background:#fee2e2;color:#b91c1c;'
+      : (cmN > lmN ? 'background:#dcfce7;color:#15803d;' : 'background:#fef3c7;color:#b45309;');
+    return `<span class="pct-badge" style="${style}">${cmV.toFixed(1)}</span>`;
+  };
+
   tbody.innerHTML = rows.map((r) => `
     <tr>
       <td class="left brand-cell">${r.dsr}</td>
@@ -2403,7 +2412,7 @@ function renderKpiReport() {
       <td>${fmtInt(r.productive)}</td>
       <td><span class="pct-badge ${pctClass(r.productivity)}">${fmtPct(r.productivity, 1)}</span></td>
       <td class="${r.zero > 0 ? 'cell-red-text' : 'cell-green-text'}">${fmtInt(r.zero)}</td>
-      <td>${r.cmSkuPerBill.toFixed(1)}</td>
+      <td>${cmVsLmBadge(r.cmSkuPerBill, r.lmSkuPerBill)}</td>
       <td>${r.lmSkuPerBill.toFixed(1)}</td>
       <td>${fmtInt(r.dropSize)}</td>
       <td><strong>${fmtInt(r.throughput)}</strong></td>
@@ -2417,7 +2426,7 @@ function renderKpiReport() {
       <td>${fmtInt(totProductive)}</td>
       <td>${fmtPct(totProductivity, 1)}</td>
       <td>${fmtInt(totZero)}</td>
-      <td>${totCmSkuPerBill.toFixed(1)}</td>
+      <td>${cmVsLmBadge(totCmSkuPerBill, totLmSkuPerBill)}</td>
       <td>${totLmSkuPerBill.toFixed(1)}</td>
       <td>${fmtInt(totDropSize)}</td>
       <td>${fmtInt(totThroughput)}</td>
@@ -7344,7 +7353,7 @@ function renderPerfBrandModalRows() {
   const f = state.perfModalData.filter || 'ALL';
   const rows = (state.perfModalData.shops || []).filter((s) => f === 'ALL' || s.statusKey === f);
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;color:#94a3b8;">Is filter mein koi shop nahi hai.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:20px;color:#94a3b8;">Is filter mein koi shop nahi hai.</td></tr>';
     return;
   }
   tbody.innerHTML = rows.map((s) => {
@@ -7358,6 +7367,7 @@ function renderPerfBrandModalRows() {
       <td>${s.popCode}</td>
       <td>${s.popName}</td>
       <td>${s.section}</td>
+      <td>${s.dsrName || ''}</td>
       <td>${badge}</td>
       <td class="num">${s.dumpCtn > 0 ? s.dumpCtn.toFixed(2) : '0.00'}</td>
     </tr>`;
@@ -7394,6 +7404,7 @@ function openPerfBrandModal(brandName, targetDsrs, ctx) {
         popCode: meta.popCode,
         popName: meta.popName,
         section: meta.section,
+        dsrName: d,
         statusKey,
         dumpCtn
       });
