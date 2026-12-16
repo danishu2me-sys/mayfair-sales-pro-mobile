@@ -3362,6 +3362,62 @@ function initEvents() {
   });
 
   $('btnCloseStockMappingModal')?.addEventListener('click', () => $('stockMappingModal')?.classList.add('hidden'));
+  $('srMapTabUnmapped')?.addEventListener('click', () => { srMapActiveTab = 'unmapped'; renderStockMappingManager(); });
+  $('srMapTabMapped')?.addEventListener('click', () => { srMapActiveTab = 'mapped'; renderStockMappingManager(); });
+  $('srMapTabAll')?.addEventListener('click', () => { srMapActiveTab = 'all'; renderStockMappingManager(); });
+  $('srMapSearchInput')?.addEventListener('input', () => renderStockMappingManager());
+
+  $('srMappingListBody')?.addEventListener('click', (e) => {
+    const mapBtn = e.target.closest('.btn-sr-map');
+    if (mapBtn) {
+      const mat = mapBtn.dataset.mat;
+      const tr = mapBtn.closest('tr');
+      const sel = tr?.querySelector('.sr-map-sku-select');
+      const sku = (sel?.value || '').trim();
+      if (!sku) {
+        showToast('Pehle dropdown se matching Stock SKU select karein!');
+        return;
+      }
+      const cur = loadStockCustomMapping();
+      cur[mat] = sku;
+      saveStockCustomMapping(cur);
+      renderStockMappingManager();
+      renderStockReport();
+      showToast(`✅ Mapped: ${mat} ↔ ${sku}`);
+      return;
+    }
+    const unmapBtn = e.target.closest('.btn-sr-unmap');
+    if (unmapBtn) {
+      const mat = unmapBtn.dataset.mat;
+      const cur = loadStockCustomMapping();
+      delete cur[mat];
+      saveStockCustomMapping(cur);
+      renderStockMappingManager();
+      renderStockReport();
+      showToast(`🔓 Unmapped: ${mat}`);
+    }
+  });
+
+  $('btnAutoMapAllHigh')?.addEventListener('click', () => {
+    const { items } = buildStockMappingRowsData();
+    const cur = loadStockCustomMapping();
+    let count = 0;
+    for (const it of items) {
+      if (!it.isMapped && it.suggestedSku && it.score >= 80) {
+        cur[it.matCode] = it.suggestedSku;
+        count += 1;
+      }
+    }
+    if (!count) {
+      showToast('Koi 80%+ auto-matched SKU nahi mila.');
+      return;
+    }
+    saveStockCustomMapping(cur);
+    renderStockMappingManager();
+    renderStockReport();
+    showToast(`⚡ ${count} SKUs automatically map ho gaye!`);
+  });
+
   $('stockMappingBackdrop')?.addEventListener('click', () => $('stockMappingModal')?.classList.add('hidden'));
   $('btnSaveStockMapEntry')?.addEventListener('click', () => {
     const sku = ($('srMapSkuInput')?.value || '').trim();
@@ -4473,9 +4529,24 @@ function loadStockCustomMapping() {
   } catch { return {}; }
 }
 function saveStockCustomMapping(obj) {
-  try { localStorage.setItem(STOCK_MAP_STORAGE_KEY, JSON.stringify(obj || {})); } catch {}
+  const clean = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+  try { localStorage.setItem(STOCK_MAP_STORAGE_KEY, JSON.stringify(clean)); } catch {}
+  try { window.api?.saveStockMapping?.(clean); } catch {}
   scheduleFirebasePush('Stock Mapping');
 }
+
+(async function restoreStockMappingFromDiskIfNeeded() {
+  try {
+    const cur = loadStockCustomMapping();
+    if (Object.keys(cur).length === 0 && window.api?.loadStockMapping) {
+      const res = await window.api.loadStockMapping();
+      if (res?.ok && res.map && Object.keys(res.map).length > 0) {
+        localStorage.setItem(STOCK_MAP_STORAGE_KEY, JSON.stringify(res.map));
+        if (typeof renderStockReport === 'function') renderStockReport();
+      }
+    }
+  } catch {}
+})();
 
 function loadStockBrandOrder() {
   try {
@@ -4829,35 +4900,226 @@ function renderStockReport() {
   }
 }
 
+let srMapActiveTab = 'unmapped';
+
+function normalizeSkuTextForMatch(str) {
+  return String(str || '')
+    .toUpperCase()
+    .replace(/RS\.\s*/g, 'RS')
+    .replace(/RE\.\s*/g, 'RE')
+    .replace(/STRW/g, 'STRAWBERRY')
+    .replace(/CHOC\b/g, 'CHOCOLATE')
+    .replace(/G\.APPLE/g, 'GREEN APPLE')
+    .replace(/B\.CURRANT/g, 'BLACKCURRANT')
+    .replace(/\bSP\b/g, 'SPECIAL')
+    .replace(/\bHR\b/g, 'HALF ROLL')
+    .replace(/\bJR\b/g, 'JAR')
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim();
+}
+
+function scoreSkuMatch(matName, stockName) {
+  const a = normalizeSkuTextForMatch(matName);
+  const b = normalizeSkuTextForMatch(stockName);
+  if (!a || !b) return 0;
+  if (a === b) return 100;
+
+  const packA = (a.match(/\b\d+X\d+(?:X\d+)?\b/g) || []).join(',');
+  const packB = (b.match(/\b\d+X\d+(?:X\d+)?\b/g) || []).join(',');
+  const rsA = (a.match(/\bR[SE]\d+\b/g) || []).join(',');
+  const rsB = (b.match(/\bR[SE]\d+\b/g) || []).join(',');
+
+  const tokA = new Set(a.split(/\s+/).filter((t) => t.length > 1));
+  const tokB = new Set(b.split(/\s+/).filter((t) => t.length > 1));
+  let inter = 0;
+  tokA.forEach((t) => { if (tokB.has(t)) inter += 1; });
+  const union = new Set([...tokA, ...tokB]).size || 1;
+  let score = (inter / union) * 80;
+
+  if (packA && packB) score += (packA === packB ? 15 : -15);
+  if (rsA && rsB) score += (rsA === rsB ? 10 : -15);
+
+  return Math.max(0, Math.min(99, Math.round(score)));
+}
+
+function buildStockMappingRowsData() {
+  const stockRows = state.bookingData?.stockDataRows || [];
+  const dispRows = state.bookingData?.stockDispatchRows || [];
+  const { matToSku, custom, builtin } = getStockMappingLookup();
+
+  const stockSkuMap = new Map();
+  for (const r of stockRows) {
+    const sku = String(r.skuCode || '').trim();
+    if (!sku) continue;
+    if (!stockSkuMap.has(sku)) {
+      stockSkuMap.set(sku, {
+        skuCode: sku,
+        prodName: String(r.prodName || '').trim(),
+        brand: String(r.brand || '').trim()
+      });
+    }
+  }
+  const stockList = Array.from(stockSkuMap.values()).sort((a, b) => a.prodName.localeCompare(b.prodName));
+
+  const matMap = new Map();
+  for (const d of dispRows) {
+    const mat = String(d.matCode || '').trim();
+    if (!mat) continue;
+    if (!matMap.has(mat)) {
+      matMap.set(mat, {
+        matCode: mat,
+        dispName: String(d.prodName || '').trim()
+      });
+    }
+  }
+  for (const mat of Object.keys(custom)) {
+    if (!matMap.has(mat)) {
+      matMap.set(mat, { matCode: mat, dispName: '(Custom Entry)' });
+    }
+  }
+
+  const items = [];
+  for (const m of matMap.values()) {
+    const customSku = custom[m.matCode] || '';
+    const builtinSku = (builtin && builtin[m.matCode]) || '';
+    const mappedSku = customSku || builtinSku || matToSku[m.matCode] || '';
+    const inStock = mappedSku ? stockSkuMap.has(mappedSku) : false;
+    const isMapped = Boolean(mappedSku && (customSku || builtinSku || inStock));
+
+    let best = { skuCode: '', prodName: '', score: 0 };
+    if (!isMapped && stockList.length && m.dispName) {
+      for (const s of stockList) {
+        const sc = scoreSkuMatch(m.dispName, s.prodName);
+        if (sc > best.score) best = { skuCode: s.skuCode, prodName: s.prodName, score: sc };
+      }
+    } else if (mappedSku && stockSkuMap.has(mappedSku)) {
+      const s = stockSkuMap.get(mappedSku);
+      best = { skuCode: s.skuCode, prodName: s.prodName, score: 100 };
+    }
+
+    items.push({
+      matCode: m.matCode,
+      dispName: m.dispName,
+      mappedSku,
+      source: customSku ? 'Custom' : (builtinSku ? 'Built-in' : 'Unmapped'),
+      isMapped,
+      suggestedSku: best.skuCode,
+      suggestedName: best.prodName,
+      score: best.score
+    });
+  }
+
+  items.sort((a, b) => {
+    if (a.isMapped !== b.isMapped) return a.isMapped ? 1 : -1;
+    return b.score - a.score || a.dispName.localeCompare(b.dispName);
+  });
+
+  return { items, stockList };
+}
+
+function renderStockMappingManager() {
+  const tbody = $('srMappingListBody');
+  if (!tbody) return;
+  const { items, stockList } = buildStockMappingRowsData();
+  const q = ($('srMapSearchInput')?.value || '').trim().toLowerCase();
+
+  const unmappedCount = items.filter((x) => !x.isMapped).length;
+  const mappedCount = items.filter((x) => x.isMapped).length;
+
+  if ($('srMapTabUnmapped')) {
+    $('srMapTabUnmapped').textContent = `🔍 Unmapped (${unmappedCount})`;
+    $('srMapTabUnmapped').className = srMapActiveTab === 'unmapped' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+  }
+  if ($('srMapTabMapped')) {
+    $('srMapTabMapped').textContent = `✅ Mapped (${mappedCount})`;
+    $('srMapTabMapped').className = srMapActiveTab === 'mapped' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+  }
+  if ($('srMapTabAll')) {
+    $('srMapTabAll').textContent = `All (${items.length})`;
+    $('srMapTabAll').className = srMapActiveTab === 'all' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+  }
+
+  let list = items;
+  if (srMapActiveTab === 'unmapped') list = items.filter((x) => !x.isMapped);
+  else if (srMapActiveTab === 'mapped') list = items.filter((x) => x.isMapped);
+
+  if (q) {
+    list = list.filter((x) =>
+      `${x.matCode} ${x.dispName} ${x.mappedSku} ${x.suggestedSku} ${x.suggestedName}`.toLowerCase().includes(q)
+    );
+  }
+
+  const highCount = items.filter((x) => !x.isMapped && x.suggestedSku && x.score >= 80).length;
+  if ($('btnAutoMapAllHigh')) {
+    $('btnAutoMapAllHigh').textContent = `⚡ Map All Auto-Matched (${highCount})`;
+    $('btnAutoMapAllHigh').disabled = highCount === 0;
+  }
+
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">Koi item nahi mila.</td></tr>';
+    return;
+  }
+
+  const optionsHtmlCache = new Map();
+  const buildSelectOpts = (selectedSku) => {
+    const key = selectedSku || '__NONE__';
+    if (optionsHtmlCache.has(key)) return optionsHtmlCache.get(key);
+    const html = '<option value="">-- Select Stock SKU --</option>' + stockList.map((s) => {
+      const sel = s.skuCode === selectedSku ? 'selected' : '';
+      return `<option value="${s.skuCode.replace(/"/g, '&quot;')}" ${sel}>${s.skuCode} — ${s.prodName.replace(/</g, '&lt;')}</option>`;
+    }).join('');
+    optionsHtmlCache.set(key, html);
+    return html;
+  };
+
+  tbody.innerHTML = list.map((it) => {
+    const chosenSku = it.isMapped ? it.mappedSku : it.suggestedSku;
+    const badgeColor = it.score >= 80 ? '#16a34a' : (it.score >= 55 ? '#d97706' : '#dc2626');
+    const matchBadge = it.isMapped
+      ? '<span style="color:#16a34a;font-weight:700;">100%</span>'
+      : (it.suggestedSku ? `<span style="color:${badgeColor};font-weight:700;">${it.score}%</span>` : '<span style="color:var(--text-muted);">-</span>');
+
+    const statusBadge = it.source === 'Custom'
+      ? '<span style="background:rgba(37,99,235,0.12);color:#2563eb;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">Custom</span>'
+      : (it.source === 'Built-in'
+        ? '<span style="background:rgba(5,150,105,0.12);color:#059669;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">Built-in</span>'
+        : '<span style="background:rgba(220,38,38,0.12);color:#dc2626;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;">Unmapped</span>');
+
+    const actionBtn = it.source === 'Custom'
+      ? `<button type="button" class="btn btn-secondary btn-xs btn-sr-unmap" data-mat="${it.matCode}" style="color:#dc2626;border-color:rgba(220,38,38,0.35);font-weight:700;">🔓 Unmap</button>`
+      : (it.source === 'Built-in'
+        ? `<button type="button" class="btn btn-secondary btn-xs btn-sr-map" data-mat="${it.matCode}" title="Override built-in">🔄 Update</button>`
+        : `<button type="button" class="btn btn-primary btn-xs btn-sr-map" data-mat="${it.matCode}" style="font-weight:700;">✅ Map</button>`);
+
+    return `
+      <tr data-mat="${it.matCode}">
+        <td>
+          <div style="font-family:monospace;font-weight:800;color:#2563eb;">${it.matCode}</div>
+          <div style="font-size:11.5px;">${it.dispName || '-'}</div>
+        </td>
+        <td>
+          <select class="sr-map-sku-select" data-mat="${it.matCode}" style="width:100%;max-width:340px;height:30px;font-size:11.5px;padding:0 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+            ${buildSelectOpts(chosenSku)}
+          </select>
+        </td>
+        <td style="text-align:center;">${matchBadge}</td>
+        <td style="text-align:center;">${statusBadge}</td>
+        <td style="text-align:center;">${actionBtn}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
 function openStockMappingModal(prefillMat = '') {
   const modal = $('stockMappingModal');
   if (!modal) return;
   if ($('srMapMatInput')) $('srMapMatInput').value = prefillMat;
   if ($('srMapSkuInput')) $('srMapSkuInput').value = '';
-  const { custom } = getStockMappingLookup();
-  const tbody = $('srMappingListBody');
-  if (tbody) {
-    const entries = Object.entries(custom);
-    tbody.innerHTML = entries.length === 0
-      ? '<tr><td colspan="4" class="left">Abhi koi custom mapping save nahi hai (131 built-in codes active hain).</td></tr>'
-      : entries.map(([mat, sku]) => `
-        <tr>
-          <td><strong>${sku}</strong></td>
-          <td>${mat}</td>
-          <td>Custom</td>
-          <td><button type="button" class="btn btn-danger btn-xs btn-del-stock-map" data-mat="${mat}">Delete</button></td>
-        </tr>
-      `).join('');
-    tbody.querySelectorAll('.btn-del-stock-map').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const cur = loadStockCustomMapping();
-        delete cur[btn.dataset.mat];
-        saveStockCustomMapping(cur);
-        openStockMappingModal('');
-        renderStockReport();
-      });
-    });
+  if (prefillMat && $('srMapSearchInput')) {
+    $('srMapSearchInput').value = prefillMat;
+    srMapActiveTab = 'unmapped';
   }
+  renderStockMappingManager();
   modal.classList.remove('hidden');
   if (prefillMat && $('srMapSkuInput')) $('srMapSkuInput').focus();
 }
@@ -5162,7 +5424,6 @@ function loadPsRows() {
 
 function savePsRows() {
   try { localStorage.setItem(PS_STORAGE_KEY, JSON.stringify(psRowsState)); } catch {}
-  try { window.api?.syncPsMobileHtml?.(buildPsMobileHtmlDocument(psRowsState)); } catch {}
   scheduleFirebasePush('Price Structure');
 }
 
@@ -6295,6 +6556,13 @@ function initPriceStructure() {
     if (isNew) $('psNewGroupCustom')?.focus();
   });
   $('btnPsAddSku')?.addEventListener('click', () => openPsSkuModal(-1));
+  $('btnPsExportTable')?.addEventListener('click', () => {
+    const tbl = $('priceStructureTable');
+    if (tbl && typeof exportHtmlTableToStyledExcel === 'function') {
+      exportHtmlTableToStyledExcel(tbl, $('btnPsExportTable'));
+    }
+  });
+
   $('btnClosePsAddModal')?.addEventListener('click', () => $('psAddSkuModal')?.classList.add('hidden'));
   $('psAddSkuBackdrop')?.addEventListener('click', () => $('psAddSkuModal')?.classList.add('hidden'));
 
@@ -6484,12 +6752,21 @@ async function applyCloudPayload(payload, fromDevice = 'Another PC') {
     if (Array.isArray(payload.psRowsState) && payload.psRowsState.length) {
       psRowsState = payload.psRowsState;
       localStorage.setItem(PS_STORAGE_KEY, JSON.stringify(psRowsState));
-      try { window.api?.syncPsMobileHtml?.(buildPsMobileHtmlDocument(psRowsState)); } catch {}
+        }
+    if (payload.stockMap && typeof payload.stockMap === 'object' && Object.keys(payload.stockMap).length > 0) {
+      const mergedMap = { ...loadStockCustomMapping(), ...payload.stockMap };
+      localStorage.setItem(STOCK_MAP_STORAGE_KEY, JSON.stringify(mergedMap));
+      try { window.api?.saveStockMapping?.(mergedMap); } catch {}
     }
-    if (payload.stockMap) localStorage.setItem(STOCK_MAP_STORAGE_KEY, JSON.stringify(payload.stockMap));
-    if (payload.stockOrder) localStorage.setItem(STOCK_ORDER_STORAGE_KEY, JSON.stringify(payload.stockOrder));
-    if (payload.stockHide) localStorage.setItem(STOCK_HIDE_STORAGE_KEY, JSON.stringify(payload.stockHide));
-    if (payload.customBrandDiv) localStorage.setItem(CUSTOM_BRAND_DIV_STORAGE_KEY, JSON.stringify(payload.customBrandDiv));
+    if (payload.stockOrder && typeof payload.stockOrder === 'object' && Object.keys(payload.stockOrder).length > 0) {
+      localStorage.setItem(STOCK_ORDER_STORAGE_KEY, JSON.stringify({ ...loadStockBrandOrder(), ...payload.stockOrder }));
+    }
+    if (Array.isArray(payload.stockHide) && payload.stockHide.length > 0) {
+      localStorage.setItem(STOCK_HIDE_STORAGE_KEY, JSON.stringify(payload.stockHide));
+    }
+    if (payload.customBrandDiv && typeof payload.customBrandDiv === 'object' && Object.keys(payload.customBrandDiv).length > 0) {
+      localStorage.setItem(CUSTOM_BRAND_DIV_STORAGE_KEY, JSON.stringify(payload.customBrandDiv));
+    }
     if (payload.portalsPin) localStorage.setItem(PORTALS_PIN_STORAGE_KEY, String(payload.portalsPin));
 
     await window.api?.applyCloudBookingData?.({
@@ -6989,7 +7266,9 @@ async function exportHtmlTableToStyledExcel(tableEl, btnEl) {
 
       const csLen = Math.max(1, Number(cell.colSpan) || 1);
       const rsLen = Math.max(1, Number(cell.rowSpan) || 1);
-      const text = (cell.innerText || cell.textContent || '').replace(/\s+/g, ' ').trim();
+      const inp = cell.querySelector('input:not([type="checkbox"]):not([type="radio"]), select');
+      const rawText = inp ? (inp.tagName === 'SELECT' ? (inp.options[inp.selectedIndex]?.text || inp.value || '') : (inp.value || '')) : (cell.innerText || cell.textContent || '');
+      const text = String(rawText).replace(/\s+/g, ' ').trim();
       const cs = getComputedStyle(cell);
       let bgHex = cssRgbToArgbHex(cs.backgroundColor) || trBg;
       let fgHex = cssRgbToArgbHex(cs.color) || 'FF0F172A';
@@ -7008,7 +7287,7 @@ async function exportHtmlTableToStyledExcel(tableEl, btnEl) {
       if (isFooter && !bgHex) bgHex = 'FF0F172A';
 
       const bold = isHeader || isFooter || parseInt(cs.fontWeight, 10) >= 600 || cs.fontWeight === 'bold';
-      const align = (csLen > 1) ? 'center' : ((cs.textAlign === 'right' || cs.textAlign === 'center') ? cs.textAlign : (isHeader ? 'center' : 'left'));
+      const align = (csLen > 1 && isHeader) ? 'center' : ((cs.textAlign === 'right' || cs.textAlign === 'center') ? cs.textAlign : (isHeader ? 'center' : 'left'));
       const numInfo = (isHeader || csLen > 1 || (cCursor === 0 && /^0\d+$/.test(text))) ? { isNumber: false } : parseExcelNumericCell(text);
 
       // Auto-fit column width strictly from single-column cells (with extra room for AutoFilter arrow on last header row)
@@ -7149,8 +7428,26 @@ function updateDumpSavedBadge() {
   const invSet = new Set(rows.map((r) => r.docNo).filter(Boolean));
   const bk = state.cashMemoStore?.backupFolder ? ' | 📁 Backup ON' : '';
   badge.textContent = `💾 Saved: ${dsrSet.size} DSRs | ${invSet.size} Invoices | ${rows.length} SKUs${bk}`;
+  const excl = getExcludedTrkDocSet();
+  const activeInvCount = Array.from(invSet).filter((d) => !excl.has(String(d))).length;
+  const activeRowsCount = excl.size ? rows.filter((r) => !excl.has(String(r.docNo || ''))).length : rows.length;
   if ($('trkSavedSummary')) {
-    $('trkSavedSummary').textContent = `💾 ${dsrSet.size} DSRs | ${invSet.size} Invoices | ${rows.length} SKUs Saved`;
+    $('trkSavedSummary').textContent = excl.size
+      ? `💾 ${dsrSet.size} DSRs | ${activeInvCount}/${invSet.size} Invoices | ${activeRowsCount} SKUs Active`
+      : `💾 ${dsrSet.size} DSRs | ${invSet.size} Invoices | ${rows.length} SKUs Saved`;
+  }
+  const invBtn = $('btnTrkInvoiceFilter');
+  if (invBtn) {
+    invBtn.textContent = `☑️ Invoices (${activeInvCount}/${invSet.size})`;
+    if (excl.size && invSet.size) {
+      invBtn.style.background = '#f59e0b';
+      invBtn.style.color = '#fff';
+      invBtn.style.borderColor = '#f59e0b';
+    } else {
+      invBtn.style.background = '';
+      invBtn.style.color = '';
+      invBtn.style.borderColor = '';
+    }
   }
 }
 
@@ -7214,8 +7511,23 @@ function renderDumpDataReport() {
   `).join('');
 }
 
+const EXCLUDED_TRK_DOCS_KEY = 'mayfair_excluded_trk_docs_v1';
+function getExcludedTrkDocSet() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(EXCLUDED_TRK_DOCS_KEY) || '[]');
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveExcludedTrkDocSet(set) {
+  try { localStorage.setItem(EXCLUDED_TRK_DOCS_KEY, JSON.stringify(Array.from(set))); } catch {}
+}
 function getTrkBaseRows() {
-  return state.cashMemoStore?.rows || [];
+  const rows = state.cashMemoStore?.rows || [];
+  const excl = getExcludedTrkDocSet();
+  if (!excl.size) return rows;
+  return rows.filter((r) => !excl.has(String(r.docNo || '')));
 }
 
 function normPerfSection(s) {
@@ -7234,8 +7546,9 @@ function buildZeroAndPerfContext() {
   const outletRows = bd.outletRows || [];
   const salesDumpRows = bd.salesDumpRows || [];
   const targetRows = bd.targetRows || [];
-  const dumpRows = state.cashMemoStore?.rows || [];
-  const dumpInvoices = state.cashMemoStore?.invoices || [];
+  const dumpRows = getTrkBaseRows();
+  const exclDocs = getExcludedTrkDocSet();
+  const dumpInvoices = (state.cashMemoStore?.invoices || []).filter((inv) => !exclDocs.has(String(inv?.docNo || '')));
 
   if (!state.leaderboardRpdMap || state.leaderboardRpdMap.size === 0) {
     try { renderDsrLeaderboard(); } catch {}
@@ -7981,6 +8294,7 @@ function initDumpDataTab() {
     if (window.api?.clearCashMemoStore) {
       await window.api.clearCashMemoStore();
     }
+    saveExcludedTrkDocSet(new Set());
     state.cashMemoStore = { ...(state.cashMemoStore || {}), invoices: [], rows: [] };
     state.cashMemoDump = { fromDate: '', toDate: '', invoices: [], rows: [] };
     state.dsrTrackingRows = [];
@@ -8142,4 +8456,138 @@ document.addEventListener('DOMContentLoaded', () => {
   $('btnDanishPortfolio')?.addEventListener('click', () => modal?.classList.remove('hidden'));
   $('btnCloseDanishPortfolio')?.addEventListener('click', () => modal?.classList.add('hidden'));
   $('danishPortfolioBackdrop')?.addEventListener('click', () => modal?.classList.add('hidden'));
+});
+
+
+// ==================== DSR TRACKING INVOICE SELECTION MODAL ====================
+function getAllTrkInvoiceSummaries() {
+  const rows = state.cashMemoStore?.rows || [];
+  const invMetaMap = new Map();
+  for (const inv of (state.cashMemoStore?.invoices || [])) {
+    if (inv?.docNo) invMetaMap.set(String(inv.docNo), inv);
+  }
+  const map = new Map();
+  for (const r of rows) {
+    const docNo = String(r.docNo || '').trim();
+    if (!docNo) continue;
+    if (!map.has(docNo)) {
+      const meta = invMetaMap.get(docNo) || {};
+      map.set(docNo, {
+        docNo,
+        popCode: standardizePop(r.popCode || ''),
+        popName: String(r.popName || meta.popName || '').trim(),
+        dsr: cleanZeroDsrName(r.dsr || ''),
+        section: String(r.section || meta.section || '').trim(),
+        docDate: String(r.docDate || meta.docDate || '').trim(),
+        skus: 0,
+        ctn: 0,
+        val: 0
+      });
+    }
+    const item = map.get(docNo);
+    const cs = Number(r.soldCs) || 0;
+    const dzn = Number(r.soldDzn) || 0;
+    const pcs = Number(r.soldPcs) || 0;
+    const pack = typeof parseSkuPackPerCtn === 'function' ? parseSkuPackPerCtn(r.skuDescription) : 0;
+    const rowPcs = (pack > 0 ? cs * pack : cs) + dzn + pcs;
+    const rowCtn = pack > 0 ? (rowPcs / pack) : cs;
+    const rowVal = (Number(r.skuValue) || 0) > 0 ? Number(r.skuValue) : (Number(r.skuDiscount) || 0);
+    item.skus += 1;
+    item.ctn += rowCtn;
+    item.val += rowVal;
+  }
+  return Array.from(map.values()).sort((a, b) => a.docNo.localeCompare(b.docNo));
+}
+
+function refreshAfterTrkInvoiceToggle() {
+  if (typeof updateDumpSavedBadge === 'function') updateDumpSavedBadge();
+  if (typeof syncTrkDropdowns === 'function') syncTrkDropdowns();
+  if (typeof renderDsrTrackingReport === 'function') renderDsrTrackingReport();
+  if (typeof renderDsrPerformanceReport === 'function') renderDsrPerformanceReport();
+}
+
+function renderTrkInvoiceModal() {
+  const tbody = $('trkInvoiceTbody');
+  if (!tbody) return;
+  const allInvs = getAllTrkInvoiceSummaries();
+  const excl = getExcludedTrkDocSet();
+  const q = ($('trkInvoiceSearch')?.value || '').trim().toLowerCase();
+
+  let selCount = 0;
+  let selCtn = 0;
+  for (const inv of allInvs) {
+    if (!excl.has(inv.docNo)) {
+      selCount += 1;
+      selCtn += inv.ctn;
+    }
+  }
+  if ($('trkInvoiceModalSummary')) {
+    $('trkInvoiceModalSummary').textContent = `${selCount} / ${allInvs.length} Selected · ${selCtn.toFixed(2)} CTN`;
+  }
+
+  const filtered = q
+    ? allInvs.filter((i) => `${i.docNo} ${i.popCode} ${i.popName} ${i.dsr} ${i.section}`.toLowerCase().includes(q))
+    : allInvs;
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--text-muted);">Koi invoice nahi mili. Pehle Dump Data se invoices fetch karein.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((inv) => {
+    const checked = !excl.has(inv.docNo);
+    return `
+      <tr class="trk-inv-row" data-doc="${inv.docNo.replace(/"/g, '&quot;')}" style="cursor:pointer;${checked ? '' : 'opacity:0.55;background:rgba(239,68,68,0.06);'}">
+        <td style="text-align:center;">
+          <input type="checkbox" class="trk-inv-chk" data-doc="${inv.docNo.replace(/"/g, '&quot;')}" ${checked ? 'checked' : ''} style="width:16px;height:16px;cursor:pointer;" />
+        </td>
+        <td style="font-family:monospace;font-weight:700;">${inv.docNo}</td>
+        <td><strong>${inv.popCode}</strong> — ${inv.popName || '-'}</td>
+        <td style="font-size:11px;">${inv.dsr}<br/><span style="color:var(--text-muted);">${inv.section || '-'}</span></td>
+        <td>${inv.docDate || '-'}</td>
+        <td style="text-align:right;">${inv.skus}</td>
+        <td style="text-align:right;font-weight:700;">${inv.ctn.toFixed(2)}</td>
+        <td style="text-align:right;">${Math.round(inv.val).toLocaleString()}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  $('btnTrkInvoiceFilter')?.addEventListener('click', () => {
+    renderTrkInvoiceModal();
+    $('trkInvoiceModal')?.classList.remove('hidden');
+  });
+  $('btnCloseTrkInvoiceModal')?.addEventListener('click', () => $('trkInvoiceModal')?.classList.add('hidden'));
+  $('btnTrkInvDone')?.addEventListener('click', () => $('trkInvoiceModal')?.classList.add('hidden'));
+  $('trkInvoiceBackdrop')?.addEventListener('click', () => $('trkInvoiceModal')?.classList.add('hidden'));
+  $('trkInvoiceSearch')?.addEventListener('input', () => renderTrkInvoiceModal());
+
+  $('trkInvoiceTbody')?.addEventListener('click', (e) => {
+    const row = e.target.closest('tr.trk-inv-row');
+    if (!row) return;
+    const docNo = row.dataset.doc;
+    if (!docNo) return;
+    const excl = getExcludedTrkDocSet();
+    const chk = row.querySelector('.trk-inv-chk');
+    const shouldInclude = e.target.classList.contains('trk-inv-chk') ? e.target.checked : !chk.checked;
+    if (shouldInclude) excl.delete(docNo);
+    else excl.add(docNo);
+    saveExcludedTrkDocSet(excl);
+    renderTrkInvoiceModal();
+    refreshAfterTrkInvoiceToggle();
+  });
+
+  $('btnTrkInvSelectAll')?.addEventListener('click', () => {
+    saveExcludedTrkDocSet(new Set());
+    renderTrkInvoiceModal();
+    refreshAfterTrkInvoiceToggle();
+  });
+
+  $('btnTrkInvUnselectAll')?.addEventListener('click', () => {
+    const allDocs = getAllTrkInvoiceSummaries().map((i) => i.docNo);
+    saveExcludedTrkDocSet(new Set(allDocs));
+    renderTrkInvoiceModal();
+    refreshAfterTrkInvoiceToggle();
+  });
 });

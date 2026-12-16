@@ -9,8 +9,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mayfair Sales Pro — Mobile</title>
-  <link rel="stylesheet" href="styles.css?v=27" />
-  <link rel="stylesheet" href="mobile.css?v=27" />
+  <link rel="stylesheet" href="styles.css?v=34" />
+  <link rel="stylesheet" href="mobile.css?v=34" />
 </head>
 <body>
   <div id="mobilePinOverlay" class="mobile-pin-overlay">
@@ -1103,26 +1103,23 @@
           <button id="btnPsBackDash" class="btn btn-secondary btn-sm" type="button">&larr; Dashboard</button>
         </div>
 
-        <div class="toolbar ps-toolbar" style="margin-bottom: 10px; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-          <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
-            <button id="btnPsHideMargins" class="btn btn-sm ps-glow-btn" type="button">HIDE MARGINS</button>
-            <button id="btnPsUnhideMargins" class="btn btn-sm ps-glow-btn" type="button">UNHIDE MARGINS</button>
-            <button id="btnPsCopyBakBis" class="btn btn-sm ps-glow-btn ps-glow-cyan" type="button">📷 Copy BAK + BIS</button>
-            <button id="btnPsCopyConf" class="btn btn-sm ps-glow-btn ps-glow-cyan" type="button">📷 Copy CONF</button>
-            <input id="psSearchInput" type="text" placeholder="Search SKU / Product / Group..." style="min-width: 220px;" />
-          </div>
-          <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
-            <button id="btnPsDownloadHtml" class="btn btn-sm ps-glow-btn ps-glow-cyan" type="button">📱 Download Mobile HTML</button>
-            <button id="btnPsExportSchemes" class="btn btn-sm ps-glow-btn ps-glow-emerald" type="button">⬇ Download Scheme Excel</button>
-            <button id="btnPsImportSchemes" class="btn btn-sm ps-glow-btn ps-glow-cyan" type="button">⬆ Upload Scheme Excel</button>
-            <button id="btnPsResetSchemes" class="btn btn-sm ps-glow-btn ps-glow-danger" type="button">RESET SCHEMES (0)</button>
-            <button id="btnPsAddSku" class="btn btn-sm ps-glow-btn ps-glow-emerald" type="button">+ ADD NEW SKU</button>
-            <div class="font-zoom-ctrl" data-report-font-ctrl>
-              <button type="button" class="btn-font-dec" title="Decrease Font">A-</button>
-              <span class="font-zoom-val">12px</span>
-              <button type="button" class="btn-font-inc" title="Increase Font">A+</button>
-              <button type="button" class="btn-font-reset" title="Reset Font">↺</button>
-            </div>
+        <div class="toolbar ps-toolbar" style="margin-bottom: 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <button id="btnPsHideMargins" class="btn btn-secondary btn-sm ps-seq-btn" type="button">Hide Margins</button>
+          <button id="btnPsUnhideMargins" class="btn btn-secondary btn-sm ps-seq-btn" type="button">Unhide Margins</button>
+          <button id="btnPsCopyBakBis" class="btn btn-secondary btn-sm ps-seq-btn" type="button">📷 Copy BAK+BIS</button>
+          <button id="btnPsCopyConf" class="btn btn-secondary btn-sm ps-seq-btn" type="button">📷 Copy CONF</button>
+          <button id="btnPsExportTable" class="btn btn-secondary btn-sm ps-seq-btn" type="button">📊 Export Table</button>
+          <button id="btnPsDownloadHtml" class="btn btn-secondary btn-sm ps-seq-btn" type="button">📱 Mobile HTML</button>
+          <button id="btnPsExportSchemes" class="btn btn-secondary btn-sm ps-seq-btn" type="button">⬇ Scheme Excel</button>
+          <button id="btnPsImportSchemes" class="btn btn-secondary btn-sm ps-seq-btn" type="button">⬆ Upload Scheme</button>
+          <button id="btnPsResetSchemes" class="btn btn-secondary btn-sm ps-seq-btn ps-seq-danger" type="button">Reset Schemes (0)</button>
+          <button id="btnPsAddSku" class="btn btn-primary btn-sm ps-seq-btn" type="button">+ Add SKU</button>
+          <input id="psSearchInput" type="text" placeholder="Search SKU / Product / Group..." style="height: 30px; min-width: 190px; flex: 1; max-width: 260px; font-size: 12px; padding: 0 10px;" />
+          <div class="font-zoom-ctrl" data-report-font-ctrl style="height: 30px;">
+            <button type="button" class="btn-font-dec" title="Decrease Font">A-</button>
+            <span class="font-zoom-val">12px</span>
+            <button type="button" class="btn-font-inc" title="Increase Font">A+</button>
+            <button type="button" class="btn-font-reset" title="Reset Font">↺</button>
           </div>
         </div>
 
@@ -1315,6 +1312,7 @@
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                 <span id="trkSavedSummary" style="font-size:12px;font-weight:600;color:#0ea5e9;">💾 0 DSRs Saved</span>
+                <button id="btnTrkInvoiceFilter" class="btn btn-secondary btn-sm" type="button" title="Select or uncheck invoices from calculation">☑️ Invoices (0/0)</button>
                 <button id="btnOpenDsrPerformance" class="btn btn-primary btn-sm" type="button" style="background:linear-gradient(135deg,#8b5cf6,#6366f1);border:none;">⚡ DSR Performance</button>
                 <button id="btnExportTrkExcel" class="btn btn-accent btn-sm" type="button">📊 Export Tracking (.xlsx)</button>
                 <button id="btnResetTrkData" class="btn btn-sm" type="button" style="background:#ef4444;color:#fff;font-weight:700;border:none;">🗑️ Reset Data</button>
@@ -1621,38 +1619,98 @@
   <!-- Stock Mapping Manager Modal -->
   <div id="stockMappingModal" class="modal hidden">
     <div class="modal-backdrop" id="stockMappingBackdrop"></div>
-    <div class="modal-card" style="max-width: 680px;">
-      <div class="modal-header">
+    <div class="modal-card" style="max-width: 960px; width: 95vw; max-height: 88vh; display: flex; flex-direction: column; overflow: hidden;">
+      <div class="modal-header" style="background: linear-gradient(135deg,#0f172a,#1e3a8a); color: #fff;">
         <div>
-          <h3>Mapping Manager (SKU Code &harr; Material Code)</h3>
-          <p class="subtitle">Naya SKU &harr; Material Code mapping add ya update karein (131 built-in codes ke ilawa)</p>
+          <h3 style="margin: 0; color: #fff; font-size: 15px;">🔗 Smart Mapping Manager (Auto-Detect SKU &harr; Material Code)</h3>
+          <p class="subtitle" style="margin: 2px 0 0; color: #cbd5e1;">Missing codes khud detect hote hain — bas <strong>Map</strong> / <strong>Unmap</strong> dabayein</p>
         </div>
-        <button id="btnCloseStockMappingModal" class="btn btn-secondary btn-sm" type="button">Close</button>
+        <button id="btnCloseStockMappingModal" class="btn btn-secondary btn-sm" type="button" style="background:rgba(255,255,255,0.15);color:#fff;border:1px solid rgba(255,255,255,0.3);">✕ Close</button>
       </div>
-      <div class="modal-body">
-        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 14px;">
-          <div style="flex: 1; min-width: 140px;">
-            <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 4px;">SKU Code (e.g. 401)</label>
-            <input type="text" id="srMapSkuInput" placeholder="SKU Code" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);" />
+      <div class="modal-body" style="overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px;">
+        <!-- Quick Filter & Auto-Map Bar -->
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <button id="srMapTabUnmapped" class="btn btn-primary btn-sm" type="button">🔍 Unmapped (0)</button>
+            <button id="srMapTabMapped" class="btn btn-secondary btn-sm" type="button">✅ Mapped (0)</button>
+            <button id="srMapTabAll" class="btn btn-secondary btn-sm" type="button">All</button>
           </div>
-          <div style="flex: 1; min-width: 160px;">
-            <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 4px;">Material Code (e.g. 16533)</label>
-            <input type="text" id="srMapMatInput" placeholder="Material Code" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);" />
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex: 1; justify-content: flex-end;">
+            <input type="text" id="srMapSearchInput" placeholder="Search Material Code, Product Name, or SKU..." style="min-width: 210px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 12px;" />
+            <button id="btnAutoMapAllHigh" class="btn btn-accent btn-sm" type="button" style="height: 32px; font-weight: 700;">⚡ Map All Auto-Matched (&ge;80%)</button>
           </div>
-          <button id="btnSaveStockMapEntry" class="btn btn-primary btn-sm" type="button">Save Mapping</button>
         </div>
-        <div class="table-wrap" style="max-height: 300px;">
-          <table>
+
+        <!-- Smart Auto-Detect Table -->
+        <div class="table-wrap" style="max-height: 380px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px;">
+          <table class="dsr-excel-table" style="width: 100%; font-size: 12px;">
             <thead>
               <tr>
-                <th>SKU Code</th>
-                <th>Material Code</th>
-                <th>Source</th>
-                <th>Action</th>
+                <th>MATERIAL CODE &amp; DISPATCH SKU</th>
+                <th>AUTO-DETECTED STOCK SKU (EDITABLE)</th>
+                <th style="text-align:center;">MATCH</th>
+                <th style="text-align:center;">STATUS</th>
+                <th style="text-align:center;">ACTION</th>
               </tr>
             </thead>
             <tbody id="srMappingListBody"></tbody>
           </table>
+        </div>
+
+        <!-- Manual Override Entry -->
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; padding-top: 8px; border-top: 1px solid var(--border);">
+          <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); width: 100%;">Manual Entry (Optional):</div>
+          <div style="flex: 1; min-width: 140px;">
+            <input type="text" id="srMapSkuInput" placeholder="SKU Code (e.g. 403)" style="width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 12px;" />
+          </div>
+          <div style="flex: 1; min-width: 160px;">
+            <input type="text" id="srMapMatInput" placeholder="Material Code (e.g. 16731)" style="width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 12px;" />
+          </div>
+          <button id="btnSaveStockMapEntry" class="btn btn-primary btn-sm" type="button" style="height: 32px;">Save Mapping</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick Filter & Auto-Map Bar -->
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <button id="srMapTabUnmapped" class="btn btn-primary btn-sm" type="button">🔍 Unmapped (0)</button>
+            <button id="srMapTabMapped" class="btn btn-secondary btn-sm" type="button">✅ Mapped (0)</button>
+            <button id="srMapTabAll" class="btn btn-secondary btn-sm" type="button">All</button>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex: 1; justify-content: flex-end;">
+            <input type="text" id="srMapSearchInput" placeholder="Search Material Code, Product Name, or SKU..." style="min-width: 210px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 12px;" />
+            <button id="btnAutoMapAllHigh" class="btn btn-accent btn-sm" type="button" style="height: 32px; font-weight: 700;">⚡ Map All Auto-Matched (&ge;80%)</button>
+          </div>
+        </div>
+
+        <!-- Smart Auto-Detect Table -->
+        <div class="table-wrap" style="max-height: 380px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px;">
+          <table class="dsr-excel-table" style="width: 100%; font-size: 12px;">
+            <thead>
+              <tr>
+                <th>MATERIAL CODE &amp; DISPATCH SKU</th>
+                <th>AUTO-DETECTED STOCK SKU (EDITABLE)</th>
+                <th style="text-align:center;">MATCH</th>
+                <th style="text-align:center;">STATUS</th>
+                <th style="text-align:center;">ACTION</th>
+              </tr>
+            </thead>
+            <tbody id="srMappingListBody"></tbody>
+          </table>
+        </div>
+
+        <!-- Manual Override Entry -->
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; padding-top: 8px; border-top: 1px solid var(--border);">
+          <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); width: 100%;">Manual Entry (Optional):</div>
+          <div style="flex: 1; min-width: 140px;">
+            <input type="text" id="srMapSkuInput" placeholder="SKU Code (e.g. 403)" style="width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 12px;" />
+          </div>
+          <div style="flex: 1; min-width: 160px;">
+            <input type="text" id="srMapMatInput" placeholder="Material Code (e.g. 16731)" style="width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 12px;" />
+          </div>
+          <button id="btnSaveStockMapEntry" class="btn btn-primary btn-sm" type="button" style="height: 32px;">Save Mapping</button>
         </div>
       </div>
     </div>
@@ -1880,12 +1938,53 @@
       btn.addEventListener('click', tryUnlock);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=27').catch(() => {}));
+        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=34').catch(() => {}));
       }
     })();
   </script>
-  <script src="web-api-shim.js?v=27"></script>
-  <script src="app.js?v=27"></script>
+  <script src="web-api-shim.js?v=34"></script>
+  <script src="app.js?v=34"></script>
+
+  
+  <!-- DSR Tracking Invoice Selection Modal -->
+  <div id="trkInvoiceModal" class="modal hidden">
+    <div class="modal-backdrop" id="trkInvoiceBackdrop"></div>
+    <div class="modal-card" style="max-width:860px;width:94vw;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;">
+      <div class="modal-header" style="background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;">
+        <div>
+          <h3 style="margin:0;color:#fff;font-size:15px;">☑️ Invoice Selection — DSR Tracking &amp; Performance</h3>
+          <p class="subtitle" style="margin:2px 0 0;color:#cbd5e1;">Uncheck any invoice to exclude it from DSR Tracking, KPIs, Export &amp; Performance calculations</p>
+        </div>
+        <button id="btnCloseTrkInvoiceModal" class="btn btn-secondary btn-sm" type="button" style="background:rgba(255,255,255,0.15);color:#fff;border:1px solid rgba(255,255,255,0.3);">✕ Close</button>
+      </div>
+      <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:var(--bg);">
+        <input id="trkInvoiceSearch" type="text" placeholder="Search Doc No, POP Name, Code, or DSR..." style="flex:1;min-width:210px;" />
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <span id="trkInvoiceModalSummary" style="font-size:12px;font-weight:700;color:#0ea5e9;margin-right:4px;">0 / 0 Selected</span>
+          <button id="btnTrkInvSelectAll" class="btn btn-primary btn-sm" type="button">✅ Select All</button>
+          <button id="btnTrkInvUnselectAll" class="btn btn-secondary btn-sm" type="button">⬜ Unselect All</button>
+          <button id="btnTrkInvDone" class="btn btn-accent btn-sm" type="button">✔️ Done</button>
+        </div>
+      </div>
+      <div class="modal-body" style="overflow-y:auto;padding:0;flex:1;">
+        <table class="dsr-excel-table" style="width:100%;font-size:12px;">
+          <thead>
+            <tr>
+              <th style="width:42px;text-align:center;">USE</th>
+              <th>DOC NO</th>
+              <th>POP CODE &amp; NAME</th>
+              <th>DSR / SECTION</th>
+              <th>DOC DATE</th>
+              <th style="text-align:right;">SKUs</th>
+              <th style="text-align:right;">CTN QTY</th>
+              <th style="text-align:right;">VALUE</th>
+            </tr>
+          </thead>
+          <tbody id="trkInvoiceTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 
   <!-- Danish Raees Advanced Portfolio Modal -->
   <div id="danishPortfolioModal" class="modal hidden">
