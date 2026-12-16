@@ -7976,6 +7976,25 @@ function initDumpDataTab() {
     }
   });
 
+  $('btnResetTrkData')?.addEventListener('click', async () => {
+    if (!confirm('Kya aap saved Cash Memo / DSR Tracking data reset karna chahte hain?\n(Naya current data fetch karne ke liye purana data clear ho jayega)')) return;
+    if (window.api?.clearCashMemoStore) {
+      await window.api.clearCashMemoStore();
+    }
+    state.cashMemoStore = { ...(state.cashMemoStore || {}), invoices: [], rows: [] };
+    state.cashMemoDump = { fromDate: '', toDate: '', invoices: [], rows: [] };
+    state.dsrTrackingRows = [];
+    if (typeof updateDumpSavedBadge === 'function') updateDumpSavedBadge();
+    if (typeof renderDumpDataTable === 'function') renderDumpDataTable([], 'Saved Cash Memo Dump');
+    if (typeof syncTrkDropdowns === 'function') syncTrkDropdowns();
+    if (typeof renderDsrTrackingReport === 'function') renderDsrTrackingReport();
+    if (typeof renderDsrPerformanceReport === 'function') renderDsrPerformanceReport();
+    if (typeof pushToFirebase === 'function' && fbConfig?.dbUrl) {
+      pushToFirebase('Reset Cash Memo Store');
+    }
+    showToast('🗑️ Purana Dump & Tracking data reset ho gaya! Ab fresh data fetch kar lein.');
+  });
+
   $('btnExportTrkExcel')?.addEventListener('click', async () => {
     if (!window.api?.exportDsrTrackingExcel) return;
     const dsr = $('trkDsrSelect')?.value || 'ALL';
@@ -8114,4 +8133,13 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch {}
     location.reload();
   });
+});
+
+
+// === DANISH PORTFOLIO MODAL ===
+document.addEventListener('DOMContentLoaded', () => {
+  const modal = $('danishPortfolioModal');
+  $('btnDanishPortfolio')?.addEventListener('click', () => modal?.classList.remove('hidden'));
+  $('btnCloseDanishPortfolio')?.addEventListener('click', () => modal?.classList.add('hidden'));
+  $('danishPortfolioBackdrop')?.addEventListener('click', () => modal?.classList.add('hidden'));
 });
