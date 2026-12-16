@@ -202,9 +202,7 @@
     onScheduledAutoSync() {}
   };
 })();
-
-
-// === BROWSER STYLED XLSX EXPORTER (PURE JS, ZERO DEPS) ===
+// === BROWSER STYLED XLSX EXPORTER (PURE JS, EXACT MATCH TO DESKTOP MAIN.JS) ===
 (function () {
   const utf8Enc = new TextEncoder();
   const crcTable = new Uint32Array(256);
@@ -218,26 +216,50 @@
     for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
     return (c ^ 0xffffffff) >>> 0;
   }
-  function buildZipStore(entries) {
+  async function deflateRawIfSupported(bytes) {
+    if (typeof CompressionStream === 'function') {
+      try {
+        const cs = new CompressionStream('deflate-raw');
+        const writer = cs.writable.getWriter();
+        writer.write(bytes);
+        writer.close();
+        const chunks = [];
+        const reader = cs.readable.getReader();
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) chunks.push(value);
+        }
+        const total = chunks.reduce((s, b) => s + b.length, 0);
+        const out = new Uint8Array(total);
+        let pos = 0;
+        for (const c of chunks) { out.set(c, pos); pos += c.length; }
+        return { method: 8, data: out };
+      } catch {}
+    }
+    return { method: 0, data: bytes };
+  }
+  async function buildXlsxZipBrowser(entries) {
     const locals = [];
     const centrals = [];
     let offset = 0;
     for (const e of entries) {
       const nameBytes = utf8Enc.encode(e.name);
-      const dataBytes = typeof e.data === 'string' ? utf8Enc.encode(e.data) : e.data;
-      const crc = crc32(dataBytes);
+      const rawBytes = typeof e.data === 'string' ? utf8Enc.encode(e.data) : e.data;
+      const crc = crc32(rawBytes);
+      const { method, data: compBytes } = await deflateRawIfSupported(rawBytes);
 
       const lh = new Uint8Array(30);
       const ldv = new DataView(lh.buffer);
       ldv.setUint32(0, 0x04034b50, true);
       ldv.setUint16(4, 20, true);
       ldv.setUint16(6, 0x0800, true);
-      ldv.setUint16(8, 0, true); // STORE
+      ldv.setUint16(8, method, true);
       ldv.setUint32(14, crc, true);
-      ldv.setUint32(18, dataBytes.length, true);
-      ldv.setUint32(22, dataBytes.length, true);
+      ldv.setUint32(18, compBytes.length, true);
+      ldv.setUint32(22, rawBytes.length, true);
       ldv.setUint16(26, nameBytes.length, true);
-      locals.push(lh, nameBytes, dataBytes);
+      locals.push(lh, nameBytes, compBytes);
 
       const ch = new Uint8Array(46);
       const cdv = new DataView(ch.buffer);
@@ -245,15 +267,15 @@
       cdv.setUint16(4, 20, true);
       cdv.setUint16(6, 20, true);
       cdv.setUint16(8, 0x0800, true);
-      cdv.setUint16(10, 0, true); // STORE
+      cdv.setUint16(10, method, true);
       cdv.setUint32(16, crc, true);
-      cdv.setUint32(20, dataBytes.length, true);
-      cdv.setUint32(24, dataBytes.length, true);
+      cdv.setUint32(20, compBytes.length, true);
+      cdv.setUint32(24, rawBytes.length, true);
       cdv.setUint16(28, nameBytes.length, true);
       cdv.setUint32(42, offset, true);
       centrals.push(ch, nameBytes);
 
-      offset += lh.length + nameBytes.length + dataBytes.length;
+      offset += lh.length + nameBytes.length + compBytes.length;
     }
     const cdSize = centrals.reduce((s, b) => s + b.length, 0);
     const eocd = new Uint8Array(22);
@@ -271,104 +293,142 @@
     for (const part of all) { out.set(part, pos); pos += part.length; }
     return out;
   }
-  function colName(idx) {
+  function colIndexToLetters(idx) {
     let s = '', n = idx + 1;
     while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
     return s;
   }
   function xmlEsc(v) {
-    return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(v ?? '')
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
-  function buildStyledXlsxUint8(payload) {
+  async function buildStyledXlsxUint8(payload) {
     const rows = Array.isArray(payload?.rows) ? payload.rows : [];
-    const merges = Array.isArray(payload?.merges) ? payload.merges : [];
     const colWidths = Array.isArray(payload?.colWidths) ? payload.colWidths : [];
     const headerRows = Math.max(1, Number(payload?.headerRowCount) || 1);
-    const sheetName = String(payload?.sheetName || 'Report').replace(/[\\/?*[\]:]/g, '').slice(0, 31) || 'Report';
-    const maxCols = Math.max(1, rows.reduce((m, r) => Math.max(m, r.length), 0), colWidths.length);
+    const footerRows = Math.max(0, Number(payload?.footerRowCount) || 0);
+    const sheetName = String(payload?.sheetName || 'Exported_Table')
+      .replace(/[\\/?*[\]:]/g, '_')
+      .slice(0, 31) || 'Exported_Table';
 
-    const fonts = ['<font><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>'];
+    const fonts = [{ bold: false, fg: 'FF0F172A' }];
     const fontMap = new Map([['0|FF0F172A', 0]]);
     const getFontId = (bold, fgHex) => {
       const fg = fgHex || 'FF0F172A';
       const key = `${bold ? 1 : 0}|${fg}`;
       if (fontMap.has(key)) return fontMap.get(key);
       const id = fonts.length;
-      fonts.push(`<font>${bold ? '<b/>' : ''}<sz val="10"/><color rgb="${fg}"/><name val="Calibri"/></font>`);
+      fonts.push({ bold: Boolean(bold), fg });
       fontMap.set(key, id);
       return id;
     };
 
-    const fills = [
-      '<fill><patternFill patternType="none"/></fill>',
-      '<fill><patternFill patternType="gray125"/></fill>'
-    ];
-    const fillMap = new Map([['NONE', 0]]);
+    const fills = ['NONE', 'GRAY125'];
+    const fillMap = new Map([['NONE', 0], ['GRAY125', 1]]);
     const getFillId = (bgHex) => {
       if (!bgHex) return 0;
       if (fillMap.has(bgHex)) return fillMap.get(bgHex);
       const id = fills.length;
-      fills.push(`<fill><patternFill patternType="solid"><fgColor rgb="${bgHex}"/></patternFill></fill>`);
+      fills.push(bgHex);
       fillMap.set(bgHex, id);
       return id;
     };
 
-    const numFmts = ['0', '#,##0', '#,##0.00', '0.0%', '0%'];
-    const fmtIdMap = { '0': 164, '#,##0': 165, '#,##0.00': 166, '0.0%': 167, '0%': 168 };
-    const xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
-    const xfMap = new Map();
-    const getXfId = (bold, fgHex, bgHex, align, numFmt) => {
-      const fid = getFontId(bold, fgHex);
-      const flid = getFillId(bgHex);
-      const nfid = fmtIdMap[numFmt] || 0;
-      const al = align || 'left';
-      const key = `${fid}|${flid}|${al}|${nfid}`;
+    const xfs = [{ fontId: 0, fillId: 0, numFmtId: 0, align: 'left', wrap: false }];
+    const xfMap = new Map([['0|0|0|left|0', 0]]);
+    const getXfId = (fontId, fillId, numFmtId, align, wrap) => {
+      const a = align || 'left';
+      const w = wrap ? 1 : 0;
+      const key = `${fontId}|${fillId}|${numFmtId}|${a}|${w}`;
       if (xfMap.has(key)) return xfMap.get(key);
       const id = xfs.length;
-      xfs.push(`<xf numFmtId="${nfid}" fontId="${fid}" fillId="${flid}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"${nfid ? ' applyNumberFormat="1"' : ''}><alignment horizontal="${al}" vertical="center" wrapText="1"/></xf>`);
+      xfs.push({ fontId, fillId, numFmtId, align: a, wrap: Boolean(wrap) });
       xfMap.set(key, id);
       return id;
     };
 
-    let sheetRowsXml = '';
-    for (let r = 0; r < rows.length; r++) {
-      const rowCells = rows[r] || [];
-      const isHdr = r < headerRows;
-      sheetRowsXml += `<row r="${r + 1}"${isHdr ? ' ht="24" customHeight="1"' : ''}>`;
-      for (let c = 0; c < maxCols; c++) {
-        const cell = rowCells[c] || {};
-        const ref = `${colName(c)}${r + 1}`;
-        const styleIdx = getXfId(Boolean(cell.bold), cell.fgHex || 'FF0F172A', cell.bgHex || '', cell.align || 'left', cell.numFmt || '');
-        if (cell.isNumber && Number.isFinite(cell.numValue)) {
-          sheetRowsXml += `<c r="${ref}" s="${styleIdx}"><v>${cell.numValue}</v></c>`;
-        } else {
-          sheetRowsXml += `<c r="${ref}" t="inlineStr" s="${styleIdx}"><is><t>${xmlEsc(cell.text ?? '')}</t></is></c>`;
+    let maxCols = 0;
+    rows.forEach((r) => { if (Array.isArray(r) && r.length > maxCols) maxCols = r.length; });
+    if (maxCols === 0) maxCols = 1;
+
+    const sheetRowsXml = rows.map((row, rIdx) => {
+      const rNum = rIdx + 1;
+      const isHeader = rIdx < headerRows;
+      const isFooter = footerRows > 0 && rIdx >= rows.length - footerRows;
+      const ht = isHeader ? 26 : (isFooter ? 24 : 21);
+      const cellsXml = Array.from({ length: maxCols }, (_, cIdx) => {
+        const cell = (row || [])[cIdx] || {};
+        const ref = `${colIndexToLetters(cIdx)}${rNum}`;
+        const bg = cell?.bgHex || (isHeader ? 'FF1E3A8A' : (isFooter ? 'FF0F172A' : ''));
+        const fg = cell?.fgHex || ((isHeader || isFooter) ? 'FFFFFFFF' : 'FF0F172A');
+        const bold = cell?.bold ?? (isHeader || isFooter);
+        const align = cell?.align || (isHeader ? 'center' : (cell?.isNumber ? 'right' : 'left'));
+        let numFmtId = 0;
+        if (cell?.isNumber) {
+          if (cell.fmt === 'pct') numFmtId = 166;
+          else if (cell.fmt === 'dec') numFmtId = 165;
+          else numFmtId = 164;
         }
-      }
-      sheetRowsXml += '</row>';
-    }
+        const xfId = getXfId(getFontId(bold, fg), getFillId(bg), numFmtId, align, isHeader);
+        if (cell?.isNumber && Number.isFinite(cell.numVal)) {
+          return `<c r="${ref}" s="${xfId}"><v>${cell.numVal}</v></c>`;
+        }
+        return `<c r="${ref}" t="inlineStr" s="${xfId}"><is><t xml:space="preserve">${xmlEsc(cell?.text ?? '')}</t></is></c>`;
+      }).join('');
+      return `<row r="${rNum}" ht="${ht}" customHeight="1">${cellsXml}</row>`;
+    }).join('');
 
-    let colsXml = '';
-    for (let c = 0; c < maxCols; c++) {
-      const w = Math.min(48, Math.max(8, Number(colWidths[c]) || 12));
-      colsXml += `<col min="${c + 1}" max="${c + 1}" width="${w.toFixed(1)}" customWidth="1"/>`;
-    }
+    const colsXml = Array.from({ length: maxCols }, (_, i) => {
+      const w = Math.min(48, Math.max(8, Number(colWidths[i]) || 12));
+      return `<col min="${i + 1}" max="${i + 1}" width="${w.toFixed(2)}" customWidth="1"/>`;
+    }).join('');
 
-    const filterRowNum = headerRows;
-    const filterRef = `A${filterRowNum}:${colName(maxCols - 1)}${Math.max(filterRowNum, rows.length)}`;
-    const mergeCellsXml = merges.length
-      ? `<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${colName(m.c1)}${m.r1 + 1}:${colName(m.c2)}${m.r2 + 1}"/>`).join('')}</mergeCells>`
-      : '';
+    const lastDataRow = Math.max(headerRows, rows.length - footerRows);
+    const filterRef = `A${headerRows}:${colIndexToLetters(maxCols - 1)}${lastDataRow}`;
 
     const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="${numFmts.length}">${numFmts.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${xmlEsc(f)}"/>`).join('')}</numFmts>
-  <fonts count="${fonts.length}">${fonts.join('')}</fonts>
-  <fills count="${fills.length}">${fills.join('')}</fills>
-  <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFE2E8F0"/></left><right style="thin"><color rgb="FFE2E8F0"/></right><top style="thin"><color rgb="FFE2E8F0"/></top><bottom style="thin"><color rgb="FFE2E8F0"/></bottom><diagonal/></border></borders>
+  <numFmts count="3">
+    <numFmt numFmtId="164" formatCode="#,##0"/>
+    <numFmt numFmtId="165" formatCode="#,##0.00"/>
+    <numFmt numFmtId="166" formatCode="0.0%"/>
+  </numFmts>
+  <fonts count="${fonts.length}">
+    ${fonts.map((f) => `<font>${f.bold ? '<b/>' : ''}<sz val="10"/><color rgb="${f.fg}"/><name val="Calibri"/></font>`).join('')}
+  </fonts>
+  <fills count="${fills.length}">
+    ${fills.map((fl) => {
+      if (fl === 'NONE') return '<fill><patternFill patternType="none"/></fill>';
+      if (fl === 'GRAY125') return '<fill><patternFill patternType="gray125"/></fill>';
+      return `<fill><patternFill patternType="solid"><fgColor rgb="${fl}"/></patternFill></fill>`;
+    }).join('')}
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border><left style="thin"><color rgb="FFD1D5DB"/></left><right style="thin"><color rgb="FFD1D5DB"/></right><top style="thin"><color rgb="FFD1D5DB"/></top><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border>
+  </borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs>
+  <cellXfs count="${xfs.length}">
+    ${xfs.map((x) => `<xf numFmtId="${x.numFmtId}" fontId="${x.fontId}" fillId="${x.fillId}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"${x.numFmtId ? ' applyNumberFormat="1"' : ''}><alignment horizontal="${x.align}" vertical="center"${x.wrap ? ' wrapText="1"' : ''}/></xf>`).join('')}
+  </cellXfs>
 </styleSheet>`;
+
+    const merges = Array.isArray(payload?.merges) ? payload.merges : [];
+    const seenMerges = new Set();
+    const validMerges = merges.filter((m) => {
+      if (!m || m.r2 < m.r1 || m.c2 < m.c1 || (m.r1 === m.r2 && m.c1 === m.c2)) return false;
+      const k = `${m.r1}:${m.c1}:${m.r2}:${m.c2}`;
+      if (seenMerges.has(k)) return false;
+      seenMerges.add(k);
+      return true;
+    });
+    const mergeCellsXml = validMerges.length
+      ? `<mergeCells count="${validMerges.length}">${validMerges.map((m) => `<mergeCell ref="${colIndexToLetters(m.c1)}${m.r1 + 1}:${colIndexToLetters(m.c2)}${m.r2 + 1}"/>`).join('')}</mergeCells>`
+      : '';
 
     const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -381,15 +441,31 @@
 </worksheet>`;
 
     const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${xmlEsc(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>`;
-    const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`;
-    const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
-    const wbRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="${xmlEsc(sheetName)}" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`;
 
-    return buildZipStore([
+    const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`;
+
+    const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+    const wbRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+    return buildXlsxZipBrowser([
       { name: '[Content_Types].xml', data: contentTypesXml },
       { name: '_rels/.rels', data: rootRelsXml },
       { name: 'xl/_rels/workbook.xml.rels', data: wbRelsXml },
@@ -402,7 +478,7 @@
   window.api = window.api || {};
   window.api.exportStyledTableExcel = async (payload) => {
     try {
-      const bytes = buildStyledXlsxUint8(payload);
+      const bytes = await buildStyledXlsxUint8(payload);
       const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const safeName = String(payload?.fileName || 'Mayfair_Table_Export').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 50) || 'Mayfair_Table_Export';
       const today = new Date().toISOString().slice(0, 10);
