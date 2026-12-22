@@ -9,8 +9,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mayfair Sales Pro — Mobile</title>
-  <link rel="stylesheet" href="styles.css?v=34" />
-  <link rel="stylesheet" href="mobile.css?v=34" />
+  <link rel="stylesheet" href="styles.css?v=37" />
+  <link rel="stylesheet" href="mobile.css?v=37" />
 </head>
 <body>
   <div id="mobilePinOverlay" class="mobile-pin-overlay">
@@ -62,7 +62,7 @@
 
         <div class="topbar-actions">
           <button id="btnCloudSync" class="btn btn-secondary btn-sm top-pill-btn" type="button" title="Firebase Centralized Cloud Sync">☁️ Cloud: Off</button>
-          <button id="btnOpenAdminPanel" class="btn btn-sm top-pill-btn" type="button" style="background:linear-gradient(135deg,#6366f1,#4f46e5);color:#fff;font-weight:700;border:none;">🛠️ Admin</button>
+          <button id="btnAdminPanel" class="btn btn-secondary btn-sm top-pill-btn top-admin-btn" type="button" title="Admin Panel &amp; AI Live Editor">🛠️ Admin</button>
           <div class="notif-wrap" id="notifWrap">
             <button id="btnNotifBell" class="btn btn-secondary btn-sm notif-bell-btn top-icon-btn" title="Notifications (Errors &amp; Report Updates)" type="button">
               🔔 <span id="notifBadge" class="notif-badge hidden">0</span>
@@ -705,6 +705,7 @@
             <select id="todayPlanSamplingSku" title="Sampling SKU Select Karein (All SKUs ya kisi 1 SKU)" style="max-width: 230px;">
               <option value="ALL SKUS">ALL SKUS (Brand Total)</option>
             </select>
+            <button id="btnCustomSamplingBrand" class="btn btn-primary btn-sm" type="button" title="Multiple SKUs mila kar Custom Sampling Brand banayein">➕ Custom Brand</button>
             <input type="text" id="todayPlanDistInput" value="Rehman Enterprises BR2 - Karachi" placeholder="Dist Name..." style="min-width: 210px;" />
             <input type="text" id="todayPlanDateInput" placeholder="14 Dec 26" style="width: 105px;" />
             <button id="btnToggleTpBreakdown" class="btn btn-secondary btn-sm" type="button">Show DSR Breakdown</button>
@@ -852,6 +853,7 @@
             <button id="btnStockUpdateReport" class="btn btn-primary btn-sm" type="button" style="background: #0f172a;">UPDATE REPORT</button>
             <button id="btnStockMappingManager" class="btn btn-primary btn-sm" type="button" style="background: #1d4ed8;">MAPPING MANAGER</button>
             <button id="btnStockBrandOrder" class="btn btn-primary btn-sm" type="button" style="background: #0d9488;">BRAND ORDER</button>
+            <button id="btnStockBrandCat" class="btn btn-primary btn-sm" type="button" style="background: #7c3aed;">BRAND CATEGORY</button>
             <button id="btnStockHideForm" class="btn btn-primary btn-sm" type="button" style="background: #4f46e5;">SKU HIDE FORM</button>
             <button id="btnStockHideCols" class="btn btn-secondary btn-sm" type="button">HIDE E:G</button>
             <button id="btnStockUnhideCols" class="btn btn-secondary btn-sm" type="button">UNHIDE E:G</button>
@@ -1184,6 +1186,8 @@
               </label>
               <button id="btnSetDumpBackupFolder" class="btn btn-secondary btn-sm" type="button" title="Google Drive / Local Backup Folder set karein">📁 Backup Folder</button>
               <button id="btnLoadDumpFilters" class="btn btn-secondary btn-sm" type="button">🔄 Load S&amp;D Filters</button>
+              <button id="btnResetDumpFilters" class="btn btn-secondary btn-sm" type="button" title="Saved S&amp;D filters reset karein (next day fresh load ke liye)">🗑️ Reset Filters</button>
+              <button id="btnResetDumpAllSync" class="btn btn-danger btn-sm" type="button" style="background:#dc2626;color:#fff;border-color:#b91c1c;" title="Filters aur saara Dump/Tracking data HAR PC se reset karein">🧹 Reset All Data</button>
               <button id="btnRunCashMemoDump" class="btn btn-primary btn-sm" type="button">📥 Fetch Dump Data</button>
               <button id="btnExportDumpExcel" class="btn btn-accent btn-sm" type="button">📊 Export Excel (.xlsx)</button>
             </div>
@@ -1535,32 +1539,154 @@
         </div>
       </div>
 
-
+    
+      <!-- Full-Page Admin Panel & Gemini AI Live Builder -->
       <section id="tab-adminpanel" class="tab-panel">
-        <div class="card" style="padding:16px; max-width:560px; margin:0 auto;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <div class="admin-page-shell">
+          <div class="admin-page-header">
             <div>
-              <h2 style="margin:0; font-size:18px;">🛠️ Admin Settings (Mobile)</h2>
-              <p class="subtitle" style="margin:2px 0 0;">Password change aur App Cache refresh karein</p>
+              <h2 style="margin:0; font-size:18px; display:flex; align-items:center; gap:8px;">🛠️ Admin Studio — Gemini AI Live Builder</h2>
+              <p class="subtitle" style="margin:2px 0 0;">App me live changes karein — Gemini chat style me prompt likhein, preview dekhein aur 1-click me apply ya undo karein</p>
             </div>
-            <button id="btnAdminBackDash" class="btn btn-secondary btn-sm" type="button">← Dashboard</button>
-          </div>
-          <div class="card" style="padding:14px; margin-bottom:12px;">
-            <h3 style="margin:0 0 8px; font-size:14px;">🔒 Admin &amp; Portals Password</h3>
-            <div style="display:flex; flex-direction:column; gap:8px;">
-              <input id="adminNewPinInput" type="password" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:13px;" placeholder="Naya Password (min 4 chars)" autocomplete="off" />
-              <input id="adminConfirmPinInput" type="password" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:13px;" placeholder="Confirm Password" autocomplete="off" />
-              <button id="btnAdminChangePin" class="btn btn-primary btn-sm" type="button" style="font-weight:700;">🔑 Change Password</button>
-              <div id="adminPinStatus" style="font-size:12px; font-weight:700; color:var(--text-muted);"></div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span id="driveUpdateBadge" style="font-size:11.5px; font-weight:700; color:var(--text-muted);"></span>
+              <button id="btnDriveSyncUpdate" class="btn btn-sm" type="button" style="background:linear-gradient(135deg,#059669,#10b981);color:#fff;font-weight:800;">⬇️ Sync Update from Drive</button>
+              <button id="btnAdminBackDash" class="btn btn-secondary btn-sm" type="button">← Back to Dashboard</button>
             </div>
           </div>
-          <div class="card" style="padding:14px;">
-            <h3 style="margin:0 0 8px; font-size:14px;">🔄 App Update &amp; Cache Refresh</h3>
-            <p class="subtitle" style="margin:0 0 10px;">Agar naya update show na ho raha ho to cache clear kar ke reload karein.</p>
-            <button id="btnMobileClearCache" class="btn btn-secondary btn-sm" type="button" style="width:100%; font-weight:700;">🧹 Clear Cache &amp; Reload App</button>
+
+          <div class="admin-workspace-grid">
+            <!-- Left: Gemini Chat Workspace -->
+            <div class="admin-chat-card card">
+              <div id="adminChatMessages" class="admin-chat-messages">
+                <div class="admin-msg admin-msg-ai">
+                  <div class="admin-msg-avatar">✨</div>
+                  <div class="admin-msg-body">
+                    <strong>Mayfair AI Builder Ready</strong>
+                    <p style="margin:4px 0 0;">Neeche apna command likhein (Roman Urdu ya English me), maslan: <em>"App ka logo change kar ke professional logo laga do"</em> ya <em>"Dashboard ke KPI cards ka border blue glow kar do"</em>.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="admin-chat-composer">
+                <div style="display:flex; gap:8px; align-items:center; margin-bottom:6px;">
+                  <select id="adminAiTargetFile" style="padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;">
+                    <option value="auto">Target: Auto-Detect File</option>
+                    <option value="styles.css">Target: styles.css (Design / Colors)</option>
+                    <option value="index.html">Target: index.html (Layout / Logo / Buttons)</option>
+                    <option value="app.js">Target: app.js (Logic / Reports)</option>
+                    <option value="main.js">Target: main.js (Backend)</option>
+                  </select>
+                  <span id="adminAiStatus" style="font-size:12px; color:var(--text-muted); font-weight:600;"></span>
+                </div>
+                <div style="display:flex; gap:8px; align-items:flex-end;">
+                  <textarea id="adminAiPrompt" rows="2" style="flex:1; resize:vertical; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-family:inherit; font-size:13px;" placeholder="Gemini ko batayein app me kya change karna hai... (Enter dabakar bhejein)"></textarea>
+                  <button id="btnAdminAiPreview" class="btn btn-primary" type="button" style="height:42px; padding:0 18px; font-weight:800;">✨ Ask Gemini</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: API Settings & Auto-Backups -->
+            <div class="admin-side-col">
+              <div class="card" style="padding:14px;">
+                <h3 style="margin:0 0 10px; font-size:14px;">🔑 Gemini API &amp; Model</h3>
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                  <input id="adminAiApiKey" type="password" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="API Key (AIza... / AQ...)" autocomplete="off" />
+                  <select id="adminAiModel" style="width:100%; padding:8px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;">
+                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Fast)</option>
+                    <option value="gemini-3.5-flash">Gemini 3.5 Flash (Balanced)</option>
+                    <option value="gemini-3.5-pro">Gemini 3.5 Pro (Best Code)</option>
+                    <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
+                  </select>
+                  <button id="btnAdminSaveConfig" class="btn btn-primary btn-sm" type="button">💾 Save API Settings</button>
+                  <div id="adminConfigStatus" style="font-size:11.5px; font-weight:700; color:var(--text-muted);"></div>
+                </div>
+              </div>
+
+              
+              <div class="card" style="padding:14px;">
+                <h3 style="margin:0 0 8px; font-size:14px;">🔒 Admin &amp; Portals Password</h3>
+                <div style="display:flex; flex-direction:column; gap:7px;">
+                  <input id="adminNewPinInput" type="password" style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="Naya Password (min 4 chars)" autocomplete="off" />
+                  <input id="adminConfirmPinInput" type="password" style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="Confirm Password" autocomplete="off" />
+                  <button id="btnAdminChangePin" class="btn btn-secondary btn-sm" type="button" style="font-weight:700;">🔑 Change Password</button>
+                  <div id="adminPinStatus" style="font-size:11.5px; font-weight:700; color:var(--text-muted);"></div>
+                </div>
+              </div>
+
+              <div class="card" style="padding:14px;">
+                <h3 style="margin:0 0 8px; font-size:14px;">📱 Mobile App GitHub Push</h3>
+                <div style="display:flex; flex-direction:column; gap:7px;">
+                  <input id="adminGhRepo" type="text" style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="owner/repo (e.g. danish/mayfair-mobile)" autocomplete="off" />
+                  <div style="display:flex; gap:6px;">
+                    <input id="adminGhBranch" type="text" value="main" style="width:92px; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="main" autocomplete="off" />
+                    <input id="adminGhToken" type="password" style="flex:1; min-width:0; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="GitHub Token (ghp_...)" autocomplete="off" />
+                  </div>
+                  <div style="display:flex; gap:6px;">
+                    <button id="btnAdminSaveMobileGh" class="btn btn-secondary btn-sm" type="button" style="font-weight:700;">💾 Save</button>
+                    <button id="btnAdminPushMobileGh" class="btn btn-sm" type="button" style="flex:1; background:#059669; color:#fff; font-weight:700; border:none;">🚀 Push Mobile Update</button>
+                  </div>
+                  <div id="adminMobileGhStatus" style="font-size:11.5px; font-weight:700; color:var(--text-muted);"></div>
+                </div>
+              </div>
+
+              <div class="card" style="padding:14px;">
+                <h3 style="margin:0 0 4px; font-size:14px;">☁️ Local Portal Sync (Pakistan IP)</h3>
+                <p style="margin:0 0 8px; font-size:11px; color:var(--text-muted); line-height:1.35;">GitHub cloud block hone par apke PC se seedha DSS &amp; S&amp;D Pro → Firebase push karein.</p>
+                <div style="display:flex; flex-direction:column; gap:6px;">
+                  <div style="font-size:11px; color:#15803d; font-weight:700; padding:4px 8px; border-radius:6px; background:rgba(22,163,74,0.10);">✅ Built-in Sync Engine (Auto-managed — koi folder select karne ki zaroorat nahi)</div>
+                  <div style="display:flex; gap:5px;">
+                    <input id="adminLocalDssUser" type="text" style="flex:1; min-width:0; padding:6px 8px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:11.5px;" placeholder="DSS User ID" autocomplete="off" />
+                    <input id="adminLocalDssPass" type="password" style="flex:1; min-width:0; padding:6px 8px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:11.5px;" placeholder="DSS Password" autocomplete="off" />
+                  </div>
+                  <div style="display:flex; gap:5px;">
+                    <input id="adminLocalSndDistId" type="text" style="width:76px; padding:6px 8px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:11.5px;" placeholder="Dist ID" autocomplete="off" />
+                    <input id="adminLocalSndUser" type="text" style="flex:1; min-width:0; padding:6px 8px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:11.5px;" placeholder="S&amp;D User" autocomplete="off" />
+                    <input id="adminLocalSndPass" type="password" style="flex:1; min-width:0; padding:6px 8px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:11.5px;" placeholder="S&amp;D Pass" autocomplete="off" />
+                  </div>
+                  <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                    <button id="btnAdminRunLocalSync" class="btn btn-primary btn-sm" type="button" style="flex:1; font-weight:700;">🚀 Sync DSS + S&amp;D Now</button>
+                    <button id="btnAdminRunDssOnly" class="btn btn-secondary btn-sm" type="button" title="Run DSS Sync Only">DSS</button>
+                    <button id="btnAdminRunSndOnly" class="btn btn-secondary btn-sm" type="button" title="Run S&amp;D Sync Only">S&amp;D</button>
+                  </div>
+                  <div style="display:flex; gap:5px;">
+                    <button id="btnAdminSaveLocalSync" class="btn btn-secondary btn-sm" type="button" style="flex:1;">💾 Save Config</button>
+                    <button id="btnAdminExportSyncBat" class="btn btn-secondary btn-sm" type="button" style="flex:1;" title="Create run-mayfair-sync.bat for Windows Task Scheduler">🕒 Make .BAT</button>
+                  </div>
+                  <div id="adminLocalSyncStatus" style="font-size:11.5px; font-weight:700; color:var(--text-muted);"></div>
+                  <pre id="adminLocalSyncLog" style="display:none; margin:2px 0 0; padding:7px 8px; max-height:140px; overflow:auto; border-radius:8px; border:1px solid var(--border); background:rgba(15,23,42,0.06); font-size:10.5px; line-height:1.35; white-space:pre-wrap; word-break:break-word;"></pre>
+                </div>
+              </div>
+
+              <div class="card" style="padding:14px;">
+                <h3 style="margin:0 0 8px; font-size:14px;">🤖 WhatsApp AI Bot (24/7 DSR Agent)</h3>
+                <div style="display:flex; flex-direction:column; gap:7px;">
+                  <input id="adminWaBotUrl" type="text" style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="Hugging Face URL (e.g. https://xxx.hf.space)" />
+                  <input id="adminWaAdminPhones" type="text" style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="Admin WhatsApp (e.g. 03333269157)" />
+                  <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; cursor:pointer;">
+                    <input id="adminWaBotEnabled" type="checkbox" checked /> Bot Active (Auto-Reply ON)
+                  </label>
+                  <div style="display:flex; gap:6px;">
+                    <button id="btnAdminWaRoster" class="btn btn-primary btn-sm" type="button" style="flex:1; font-weight:700;">👥 DSR Numbers &amp; Sync</button>
+                    <button id="btnAdminOpenWaQr" class="btn btn-secondary btn-sm" type="button" style="font-weight:700;">📱 Open QR</button>
+                  </div>
+                  <div id="adminWaBotStatus" style="font-size:11.5px; font-weight:700; color:var(--text-muted);"></div>
+                </div>
+              </div>
+
+
+              <div class="card" style="padding:14px; flex:1; display:flex; flex-direction:column; min-height:220px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                  <h3 style="margin:0; font-size:14px;">⏪ Backups &amp; 1-Click Undo</h3>
+                  <button id="btnAdminRefreshBackups" class="btn btn-secondary btn-sm" type="button">🔄</button>
+                </div>
+                <div id="adminBackupsList" style="flex:1; max-height:360px; overflow:auto; display:flex; flex-direction:column; gap:8px;"></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
+
     </main>
   </div>
 
@@ -1672,50 +1798,6 @@
     </div>
   </div>
 
-  <!-- Quick Filter & Auto-Map Bar -->
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
-          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-            <button id="srMapTabUnmapped" class="btn btn-primary btn-sm" type="button">🔍 Unmapped (0)</button>
-            <button id="srMapTabMapped" class="btn btn-secondary btn-sm" type="button">✅ Mapped (0)</button>
-            <button id="srMapTabAll" class="btn btn-secondary btn-sm" type="button">All</button>
-          </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex: 1; justify-content: flex-end;">
-            <input type="text" id="srMapSearchInput" placeholder="Search Material Code, Product Name, or SKU..." style="min-width: 210px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 12px;" />
-            <button id="btnAutoMapAllHigh" class="btn btn-accent btn-sm" type="button" style="height: 32px; font-weight: 700;">⚡ Map All Auto-Matched (&ge;80%)</button>
-          </div>
-        </div>
-
-        <!-- Smart Auto-Detect Table -->
-        <div class="table-wrap" style="max-height: 380px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px;">
-          <table class="dsr-excel-table" style="width: 100%; font-size: 12px;">
-            <thead>
-              <tr>
-                <th>MATERIAL CODE &amp; DISPATCH SKU</th>
-                <th>AUTO-DETECTED STOCK SKU (EDITABLE)</th>
-                <th style="text-align:center;">MATCH</th>
-                <th style="text-align:center;">STATUS</th>
-                <th style="text-align:center;">ACTION</th>
-              </tr>
-            </thead>
-            <tbody id="srMappingListBody"></tbody>
-          </table>
-        </div>
-
-        <!-- Manual Override Entry -->
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; padding-top: 8px; border-top: 1px solid var(--border);">
-          <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); width: 100%;">Manual Entry (Optional):</div>
-          <div style="flex: 1; min-width: 140px;">
-            <input type="text" id="srMapSkuInput" placeholder="SKU Code (e.g. 403)" style="width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 12px;" />
-          </div>
-          <div style="flex: 1; min-width: 160px;">
-            <input type="text" id="srMapMatInput" placeholder="Material Code (e.g. 16731)" style="width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 12px;" />
-          </div>
-          <button id="btnSaveStockMapEntry" class="btn btn-primary btn-sm" type="button" style="height: 32px;">Save Mapping</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- Stock Brand Order Modal -->
   <div id="stockBrandOrderModal" class="modal hidden">
     <div class="modal-backdrop" id="stockBrandOrderBackdrop"></div>
@@ -1732,6 +1814,31 @@
         <div class="action-buttons" style="justify-content: flex-end; margin-top: 14px;">
           <button id="btnClearStockBrandOrder" class="btn btn-secondary btn-sm" type="button">Reset Default Order</button>
           <button id="btnSaveStockBrandOrder" class="btn btn-primary btn-sm" type="button">Save &amp; Update Report</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stock Brand Category (BAK / BIS / CONF) Modal -->
+  <div id="stockBrandCatModal" class="modal hidden">
+    <div class="modal-backdrop" id="stockBrandCatBackdrop"></div>
+    <div class="modal-card" style="max-width: 620px;">
+      <div class="modal-header">
+        <div>
+          <h3>Brand Category (BAK / BIS / CONF)</h3>
+          <p class="subtitle">Kisi bhi brand (aur naye brands) ko Bakery, Biscuits, ya Confectionery mein assign karein &mdash; permanently save rahega.</p>
+        </div>
+        <button id="btnCloseStockBrandCatModal" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div class="modal-body">
+        <div style="display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;">
+          <input type="text" id="srBrandCatSearch" placeholder="Search brand..." style="flex: 1; min-width: 180px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);" />
+          <span id="srBrandCatOtherBadge" style="display:inline-flex; align-items:center; padding:6px 10px; border-radius:8px; font-size:12px; font-weight:700; background:#fee2e2; color:#991b1b;">0 Unassigned</span>
+        </div>
+        <div id="srBrandCatList" class="new-brand-list"></div>
+        <div class="action-buttons" style="justify-content: flex-end; margin-top: 14px;">
+          <button id="btnResetStockBrandCat" class="btn btn-secondary btn-sm" type="button">Reset Defaults</button>
+          <button id="btnSaveStockBrandCat" class="btn btn-primary btn-sm" type="button">Save &amp; Update Report</button>
         </div>
       </div>
     </div>
@@ -1764,7 +1871,38 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden"></div>
 
-  
+    <script>
+    (function(){
+      const ov = document.getElementById('mobilePinOverlay');
+      const inp = document.getElementById('mobilePinInput');
+      const btn = document.getElementById('mobilePinBtn');
+      const err = document.getElementById('mobilePinErr');
+      const PIN = localStorage.getItem('mf_mobile_pin') || '3269';
+      if (Number(localStorage.getItem('mf_mobile_unlocked_until') || 0) > Date.now()) {
+        ov.classList.add('hidden');
+      }
+      function tryUnlock() {
+        if ((inp.value || '').trim() === PIN) {
+          localStorage.setItem('mf_mobile_unlocked_until', String(Date.now() + 12 * 3600 * 1000));
+          ov.classList.add('hidden');
+          err.textContent = '';
+        } else {
+          err.textContent = 'Incorrect PIN';
+          inp.value = '';
+          inp.focus();
+        }
+      }
+      btn.addEventListener('click', tryUnlock);
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=37').catch(() => {}));
+      }
+    })();
+  </script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="excel-parser-web.js?v=37"></script>
+  <script src="web-api-shim.js?v=37"></script>
+  <script src="app.js?v=37"></script>
   <!-- Add New SKU Modal (Price Structure) -->
   <div id="psAddSkuModal" class="modal hidden">
     <div class="modal-backdrop" id="psAddSkuBackdrop"></div>
@@ -1914,36 +2052,6 @@
     </div>
   </div>
 
-<script>
-    (function(){
-      const ov = document.getElementById('mobilePinOverlay');
-      const inp = document.getElementById('mobilePinInput');
-      const btn = document.getElementById('mobilePinBtn');
-      const err = document.getElementById('mobilePinErr');
-      const PIN = localStorage.getItem('mf_mobile_pin') || '3269';
-      if (Number(localStorage.getItem('mf_mobile_unlocked_until') || 0) > Date.now()) {
-        ov.classList.add('hidden');
-      }
-      function tryUnlock() {
-        if ((inp.value || '').trim() === PIN) {
-          localStorage.setItem('mf_mobile_unlocked_until', String(Date.now() + 12 * 3600 * 1000));
-          ov.classList.add('hidden');
-          err.textContent = '';
-        } else {
-          err.textContent = 'Incorrect PIN';
-          inp.value = '';
-          inp.focus();
-        }
-      }
-      btn.addEventListener('click', tryUnlock);
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=34').catch(() => {}));
-      }
-    })();
-  </script>
-  <script src="web-api-shim.js?v=34"></script>
-  <script src="app.js?v=34"></script>
 
   
   <!-- DSR Tracking Invoice Selection Modal -->
@@ -1982,6 +2090,38 @@
           </thead>
           <tbody id="trkInvoiceTbody"></tbody>
         </table>
+      </div>
+    </div>
+  </div>
+
+  
+  <!-- WhatsApp AI Bot DSR Roster Modal -->
+  <div id="waBotRosterModal" class="modal hidden">
+    <div class="modal-backdrop" id="waBotRosterBackdrop"></div>
+    <div class="modal-card" style="max-width: 720px; width: 94vw; max-height: 86vh; display: flex; flex-direction: column; overflow: hidden;">
+      <div class="modal-header" style="background: linear-gradient(135deg,#064e3b,#059669); color: #fff;">
+        <div>
+          <h3 style="margin:0; color:#fff; font-size:15px;">🤖 WhatsApp AI Bot — DSR Number Roster</h3>
+          <p class="subtitle" style="margin:2px 0 0; color:#d1fae5;">Har DSR ko sirf uska apna live sales data WhatsApp par milega (03XX-XXXXXXX)</p>
+        </div>
+        <button id="btnCloseWaRosterModal" class="btn btn-secondary btn-sm" type="button" style="background:rgba(255,255,255,0.18);color:#fff;border:1px solid rgba(255,255,255,0.3);">✕ Close</button>
+      </div>
+      <div class="modal-body" style="overflow-y:auto; padding:14px 16px; display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span style="font-size:12px; color:var(--text-muted);">Numbers save kar ke <strong>Save &amp; Sync to Cloud</strong> dabayein (Gemini API Key bhi khud sync hogi).</span>
+          <button id="btnSaveWaConfigCloud" class="btn btn-primary btn-sm" type="button" style="background:#059669;border:none;font-weight:700;">☁️ Save &amp; Sync to Cloud</button>
+        </div>
+        <div class="table-wrap" style="max-height:380px; overflow-y:auto; border:1px solid var(--border); border-radius:8px;">
+          <table class="dsr-excel-table" style="width:100%; font-size:12px;">
+            <thead>
+              <tr>
+                <th>DSR NAME</th>
+                <th style="width:220px;">WHATSAPP NUMBER (e.g. 03001234567)</th>
+              </tr>
+            </thead>
+            <tbody id="waRosterTbody"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
@@ -2071,6 +2211,37 @@
               </p>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- CUSTOM SAMPLING BRAND MODAL (Today Plan) -->
+  <div id="customSamplingBrandModal" style="display:none;position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.58);align-items:center;justify-content:center;padding:16px;">
+    <div style="background:var(--surface,#fff);color:var(--text,#0f172a);border:1px solid var(--border,#cbd5e1);border-radius:14px;width:min(680px,96vw);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.35);overflow:hidden;">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#1e3a8a;color:#fff;">
+        <div>
+          <div style="font-weight:800;font-size:15px;">⭐ Custom Sampling Brand Builder</div>
+          <div style="font-size:11px;opacity:.85;">Kisi bhi brand ke multiple SKUs mila kar 1 custom brand banayein — Today Plan SMS 3 mein total CTN aur Bills khud aayenge</div>
+        </div>
+        <button type="button" id="btnCloseCsbModal" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-weight:700;cursor:pointer;">✕</button>
+      </div>
+      <div style="padding:12px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="text" id="csbNameInput" placeholder="Custom Brand Name (e.g. MIX SAMPLING)" style="flex:1;min-width:210px;padding:8px 10px;border:1px solid var(--border,#cbd5e1);border-radius:8px;font-weight:700;" />
+          <button type="button" id="btnSaveCsb" class="btn btn-primary btn-sm">💾 Save Custom Brand</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="text" id="csbSearchInput" placeholder="Search SKU or Brand..." style="flex:1;min-width:180px;padding:6px 10px;border:1px solid var(--border,#cbd5e1);border-radius:8px;font-size:12px;" />
+          <button type="button" id="btnCsbSelectFiltered" class="btn btn-secondary btn-sm">Select Filtered</button>
+          <button type="button" id="btnCsbClearSel" class="btn btn-secondary btn-sm">Clear Selection</button>
+          <span id="csbSelectedCount" style="font-size:12px;font-weight:700;color:#059669;">0 SKUs selected</span>
+        </div>
+        <div id="csbSkuList" style="max-height:260px;overflow-y:auto;border:1px solid var(--border,#cbd5e1);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:4px;"></div>
+        <div style="border-top:1px solid var(--border,#cbd5e1);padding-top:8px;">
+          <div style="font-size:12px;font-weight:800;margin-bottom:6px;">Saved Custom Brands</div>
+          <div id="csbSavedList" style="display:flex;flex-direction:column;gap:6px;"></div>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
-const CACHE_NAME = 'mayfair-pro-pwa-v34';
-const ASSETS = ['./', './index.html', './styles.css', './mobile.css', './web-api-shim.js', './app.js', './manifest.json', './icon.svg'];
+const CACHE_NAME = 'mayfair-pro-pwa-v37';
+const ASSETS = ['./', './index.html', './styles.css', './mobile.css', './excel-parser-web.js', './web-api-shim.js', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).catch(() => {}));

@@ -177,8 +177,119 @@
     async exportPsMobileHtml() { return { ok: false, error: 'Desktop only' }; },
     async exportPsSchemesExcel() { return { ok: false, error: 'Desktop only' }; },
     async importPsSchemesExcel() { return { canceled: true }; },
-    async importExcelManual() { return { canceled: true }; },
-    async importStockExcel() { return { canceled: true }; },
+    async importExcelManual({ forceTarget } = {}) {
+      const ensureXlsx = () => new Promise((resolve, reject) => {
+        if (window.XLSX) return resolve(window.XLSX);
+        const s = document.createElement('script');
+        s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+        s.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error('SheetJS load nahi hua.'));
+        s.onerror = () => reject(new Error('Excel library load nahi ho saki — internet check karein.'));
+        document.head.appendChild(s);
+      });
+      return new Promise((resolve) => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.xlsx,.xls,.xlsm,.csv';
+        input.style.display = 'none';
+        let settled = false;
+        const finish = (val) => {
+          if (settled) return;
+          settled = true;
+          try { input.remove(); } catch (_) {}
+          resolve(val);
+        };
+        input.addEventListener('change', async () => {
+          const file = input.files && input.files[0];
+          if (!file) return finish({ canceled: true });
+          try {
+            await ensureXlsx();
+            if (!window.MayfairExcelParser || typeof window.MayfairExcelParser.detectAndParseReportBuffer !== 'function') {
+              return finish({ ok: false, error: 'excel-parser-web.js missing hai — repo files update karein.' });
+            }
+            const buf = await file.arrayBuffer();
+            const parsed = window.MayfairExcelParser.detectAndParseReportBuffer(buf, file.name);
+            const appState = (typeof state !== 'undefined' && state) ? state : (window.state || {});
+            const cur = appState.bookingData ? JSON.parse(JSON.stringify(appState.bookingData)) : {};
+            const base = {
+              fileName: file.name,
+              targetRows: Array.isArray(cur.targetRows) ? cur.targetRows : [],
+              bookingRows: Array.isArray(cur.bookingRows) ? cur.bookingRows : [],
+              prodRows: Array.isArray(cur.prodRows) ? cur.prodRows : [],
+              outletRows: Array.isArray(cur.outletRows) ? cur.outletRows : [],
+              salesDumpRows: Array.isArray(cur.salesDumpRows) ? cur.salesDumpRows : [],
+              lmSalesDumpRows: Array.isArray(cur.lmSalesDumpRows) ? cur.lmSalesDumpRows : [],
+              orderExeRows: Array.isArray(cur.orderExeRows) ? cur.orderExeRows : [],
+              stockDataRows: Array.isArray(cur.stockDataRows) ? cur.stockDataRows : [],
+              stockDispatchRows: Array.isArray(cur.stockDispatchRows) ? cur.stockDispatchRows : []
+            };
+            const fieldMap = {
+              target: 'targetRows',
+              booking: 'bookingRows',
+              productivity: 'prodRows',
+              outlet: 'outletRows',
+              salesDump: 'salesDumpRows',
+              lmSalesDump: 'lmSalesDumpRows',
+              orderExe: 'orderExeRows',
+              stockData: 'stockDataRows',
+              stockDispatch: 'stockDispatchRows'
+            };
+            const labelMap = {
+              target: 'Target VS Achievement (DSS)',
+              booking: 'MF DSR Wise SKU wise (S&D Pro)',
+              productivity: 'DSR Wise Brand Wise Productivity (DSS)',
+              outlet: 'MF Outlet List Detail (Manual)',
+              salesDump: 'Sales Dump (DSS)',
+              lmSalesDump: 'LM Sales Dump (DSS)',
+              orderExe: 'Order Booking Vs Exe (S&D Pro)',
+              stockData: 'MF SKU And Div Wise Stock Current Balance',
+              stockDispatch: 'TODAY_DISPATCH (Date File)'
+            };
+            if (parsed.mode === 'workbook') {
+              const d = parsed.data || {};
+              if (Array.isArray(d.targetRows) && d.targetRows.length) base.targetRows = d.targetRows;
+              if (Array.isArray(d.bookingRows) && d.bookingRows.length) base.bookingRows = d.bookingRows;
+              if (Array.isArray(d.prodRows) && d.prodRows.length) base.prodRows = d.prodRows;
+              const totalRows = (d.targetRows?.length || 0) + (d.bookingRows?.length || 0) + (d.prodRows?.length || 0);
+              return finish({
+                ok: true,
+                reportKey: forceTarget || 'workbook',
+                reportName: 'Workbook (Target + Booking + Prod)',
+                rowCount: totalRows,
+                originalName: file.name,
+                bookingData: base,
+                portals: appState.portals || null
+              });
+            }
+            const effectiveKey = (forceTarget && fieldMap[forceTarget] && (parsed.reportKey === forceTarget || forceTarget === 'lmSalesDump' || (forceTarget === 'salesDump' && parsed.reportKey === 'lmSalesDump')))
+              ? forceTarget
+              : parsed.reportKey;
+            const targetField = fieldMap[effectiveKey];
+            if (!targetField) {
+              return finish({ ok: false, error: `Unknown report type: ${effectiveKey}` });
+            }
+            base[targetField] = Array.isArray(parsed.rows) ? parsed.rows : [];
+            const portals = appState.portals ? JSON.parse(JSON.stringify(appState.portals)) : { snd: {}, dss: {}, lastReportSync: {} };
+            if (!portals.lastReportSync) portals.lastReportSync = {};
+            portals.lastReportSync[effectiveKey] = { at: new Date().toISOString(), rows: base[targetField].length, fileName: file.name };
+            return finish({
+              ok: true,
+              reportKey: effectiveKey,
+              reportName: labelMap[effectiveKey] || parsed.reportName || effectiveKey,
+              rowCount: base[targetField].length,
+              originalName: file.name,
+              bookingData: base,
+              portals
+            });
+          } catch (err) {
+            return finish({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        });
+        input.addEventListener('cancel', () => finish({ canceled: true }));
+        document.body.appendChild(input);
+        input.click();
+      });
+    },
+    async importStockExcel() { return window.api.importExcelManual({}); },
     async openPortalWindow({ portalKey } = {}) {
       const url = (portalKey === 'dss' || portalKey === 'dss_lm')
         ? 'https://mayfair.sndpro.app:1163/DSS/Presentation/Login.aspx'
@@ -494,4 +605,176 @@
       return { ok: false, error: err?.message || String(err) };
     }
   };
+
+  // === APK PORTAL DOWNLOAD -> FIREBASE AUTO-PULL RECEIVER ===
+  const APK_DL_LAST_KEY = 'mf_last_apk_dl_ts_v1';
+  let apkDlBusy = false;
+
+  function showApkSyncToast(msg, isError) {
+    try {
+      let el = document.getElementById('__mfApkSyncToast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = '__mfApkSyncToast';
+        el.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:999999;padding:8px 14px;border-radius:10px;font-size:12px;font-weight:700;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,0.35);max-width:92vw;text-align:center;transition:opacity .25s ease;';
+        document.body.appendChild(el);
+      }
+      el.style.background = isError ? '#dc2626' : '#059669';
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(el.__t);
+      el.__t = setTimeout(() => { if (el) el.style.opacity = '0'; }, 4500);
+    } catch (_) {}
+  }
+
+  function base64ToArrayBuffer(b64) {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    const binary = atob(clean);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  async function ensureSheetJsLoaded() {
+    if (window.XLSX) return window.XLSX;
+    await new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+      s.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error('SheetJS load failed'));
+      s.onerror = () => reject(new Error('SheetJS CDN blocked'));
+      document.head.appendChild(s);
+    });
+    return window.XLSX;
+  }
+
+  async function applyApkReportPayload(payload) {
+    if (!payload || !payload.base64) return false;
+    if (!window.MayfairExcelParser || typeof window.MayfairExcelParser.detectAndParseReportBuffer !== 'function') {
+      showApkSyncToast('Parser missing (excel-parser-web.js)', true);
+      return false;
+    }
+    await ensureSheetJsLoaded();
+    const buf = base64ToArrayBuffer(payload.base64);
+    const fileName = payload.fileName || 'portal-report.xlsx';
+    const parsed = window.MayfairExcelParser.detectAndParseReportBuffer(buf, fileName);
+
+    const fieldMap = {
+      target: 'targetRows',
+      booking: 'bookingRows',
+      productivity: 'prodRows',
+      outlet: 'outletRows',
+      salesDump: 'salesDumpRows',
+      lmSalesDump: 'lmSalesDumpRows',
+      orderExe: 'orderExeRows',
+      stockData: 'stockDataRows',
+      stockDispatch: 'stockDispatchRows'
+    };
+
+    const appState = (typeof state !== 'undefined' && state) ? state : (window.state || {});
+    const cur = (appState.bookingData && typeof appState.bookingData === 'object')
+      ? JSON.parse(JSON.stringify(appState.bookingData))
+      : await idbGet('bookingData') || {};
+
+    const next = {
+      ...cur,
+      fileName: fileName,
+      importedAt: payload.uploadedAt || new Date().toISOString(),
+      targetRows: Array.isArray(cur.targetRows) ? cur.targetRows : [],
+      bookingRows: Array.isArray(cur.bookingRows) ? cur.bookingRows : [],
+      prodRows: Array.isArray(cur.prodRows) ? cur.prodRows : [],
+      outletRows: Array.isArray(cur.outletRows) ? cur.outletRows : [],
+      salesDumpRows: Array.isArray(cur.salesDumpRows) ? cur.salesDumpRows : [],
+      lmSalesDumpRows: Array.isArray(cur.lmSalesDumpRows) ? cur.lmSalesDumpRows : [],
+      orderExeRows: Array.isArray(cur.orderExeRows) ? cur.orderExeRows : [],
+      stockDataRows: Array.isArray(cur.stockDataRows) ? cur.stockDataRows : [],
+      stockDispatchRows: Array.isArray(cur.stockDispatchRows) ? cur.stockDispatchRows : []
+    };
+
+    let updatedRows = 0;
+    let updatedLabel = fileName;
+    if (parsed && parsed.mode === 'workbook' && parsed.data) {
+      const d = parsed.data;
+      if (Array.isArray(d.targetRows) && d.targetRows.length) { next.targetRows = d.targetRows; updatedRows += d.targetRows.length; }
+      if (Array.isArray(d.bookingRows) && d.bookingRows.length) { next.bookingRows = d.bookingRows; updatedRows += d.bookingRows.length; }
+      if (Array.isArray(d.prodRows) && d.prodRows.length) { next.prodRows = d.prodRows; updatedRows += d.prodRows.length; }
+      updatedLabel = 'Workbook';
+    } else if (parsed && fieldMap[parsed.reportKey]) {
+      const tf = fieldMap[parsed.reportKey];
+      const rows = Array.isArray(parsed.rows) ? parsed.rows : [];
+      if (!rows.length) {
+        showApkSyncToast(`No rows parsed from ${fileName}`, true);
+        return false;
+      }
+      next[tf] = rows;
+      updatedRows = rows.length;
+      updatedLabel = parsed.reportName || parsed.reportKey;
+    } else {
+      showApkSyncToast(`Report type not recognized: ${fileName}`, true);
+      return false;
+    }
+
+    if (typeof state !== 'undefined' && state) state.bookingData = next;
+    else if (window.state) window.state.bookingData = next;
+    await idbSet('bookingData', next);
+
+    try {
+      const badge = document.getElementById('fileBadge');
+      if (badge) badge.textContent = fileName;
+      if (typeof populateDropdowns === 'function') populateDropdowns();
+      if (typeof renderDashboard === 'function') renderDashboard();
+      if (typeof renderBrandTracker === 'function') renderBrandTracker();
+      if (typeof renderDsrLeaderboard === 'function') renderDsrLeaderboard();
+      if (typeof renderSkuDetails === 'function') renderSkuDetails();
+      if (typeof renderZeroPurchase === 'function') renderZeroPurchase();
+      if (typeof renderKpiReport === 'function') renderKpiReport();
+    } catch (_) {}
+
+    if (payload.uploadedAt) {
+      try { localStorage.setItem(APK_DL_LAST_KEY, String(payload.uploadedAt)); } catch (_) {}
+    }
+    showApkSyncToast(`Auto-updated: ${updatedLabel} (${updatedRows} rows)`, false);
+    return true;
+  }
+
+  async function pollApkFirebaseDownloads() {
+    if (apkDlBusy) return;
+    apkDlBusy = true;
+    try {
+      const cfg = await window.api.getFirebaseConfig();
+      const base = String(cfg?.dbUrl || DEFAULT_FB.dbUrl).replace(/\/+$/, '');
+      const room = encodeURIComponent(cfg?.roomKey || DEFAULT_FB.roomKey);
+      const auth = cfg?.authSecret ? `?auth=${encodeURIComponent(cfg.authSecret)}` : '';
+      const metaRes = await fetch(`${base}/mayfair_sync/${room}/apk_downloads/latest.json${auth}`, { cache: 'no-store' });
+      if (!metaRes.ok) return;
+      const meta = await metaRes.json();
+      if (!meta || !meta.uploadedAt || !meta.firebasePath) return;
+      const lastSeen = localStorage.getItem(APK_DL_LAST_KEY) || '';
+      if (lastSeen && meta.uploadedAt <= lastSeen) return;
+
+      const dataRes = await fetch(`${base}/${meta.firebasePath}${auth}`, { cache: 'no-store' });
+      if (!dataRes.ok) return;
+      const payload = await dataRes.json();
+      if (payload && payload.base64) {
+        await applyApkReportPayload(payload);
+      }
+    } catch (_) {
+    } finally {
+      apkDlBusy = false;
+    }
+  }
+
+  // Instant direct callback when downloaded inside Android APK WebView
+  window.__onAndroidPortalDownload = async function (payload) {
+    try {
+      await applyApkReportPayload(payload);
+    } catch (e) {
+      showApkSyncToast('Sync error: ' + (e?.message || e), true);
+    }
+  };
+  window.__pollApkFirebaseDownloads = pollApkFirebaseDownloads;
+
+  setTimeout(() => { pollApkFirebaseDownloads(); }, 2500);
+  setInterval(() => { pollApkFirebaseDownloads(); }, 15000);
+
 })();

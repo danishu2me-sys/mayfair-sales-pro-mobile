@@ -144,6 +144,62 @@ function pctClass(ratio) {
   return 'pct-red';
 }
 
+function getLocalDateKey(dt = new Date()) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function calcAutoDayPassedExcludingSundays(fromDateStr, maxWorkingDays, refDate = new Date()) {
+  let startYear = refDate.getFullYear();
+  let startMonth = refDate.getMonth();
+  let startDay = 1;
+  if (fromDateStr && /^\d{4}-\d{2}-\d{2}$/.test(fromDateStr)) {
+    const [y, m, d] = fromDateStr.split('-').map(Number);
+    if (y === refDate.getFullYear() && m - 1 === refDate.getMonth() && d >= 1 && d <= 31) {
+      startYear = y;
+      startMonth = m - 1;
+      startDay = d;
+    }
+  }
+  let count = 0;
+  const todayDay = refDate.getDate();
+  for (let d = startDay; d <= todayDay; d++) {
+    const dt = new Date(startYear, startMonth, d);
+    if (dt.getDay() !== 0) count++; // Skip Sundays (0 = Sunday)
+  }
+  const cap = Math.max(1, Number(maxWorkingDays) || 26);
+  return Math.min(cap, Math.max(0, count));
+}
+
+function syncAutoTimeGone(opts = {}) {
+  if (!state.settings) state.settings = { workingDays: 26, dayPassed: 0 };
+  const todayKey = getLocalDateKey();
+  // Respect same-day manual override if user typed a custom Days Passed today
+  if (!opts.force && state.settings.manualDayPassedDate === todayKey) {
+    return false;
+  }
+  const fromStr = $('dsrFromDate')?.value || '';
+  const autoDay = calcAutoDayPassedExcludingSundays(fromStr, state.settings.workingDays);
+  const changed = Number(state.settings.dayPassed) !== autoDay || state.settings.manualDayPassedDate === todayKey;
+  if (changed || opts.force) {
+    state.settings.dayPassed = autoDay;
+    state.settings.autoTimeGone = true;
+    delete state.settings.manualDayPassedDate;
+    if ($('inputDayPassed')) $('inputDayPassed').value = autoDay;
+    if ($('dsrDaysPassed')) $('dsrDaysPassed').value = autoDay;
+    if (opts.save !== false && window.api?.saveSettings) {
+      window.api.saveSettings(state.settings);
+    }
+    if (opts.push && changed) {
+      scheduleFirebasePush('Settings');
+    }
+    return changed;
+  }
+  return false;
+}
+
 function timeGoneClass(ratio, timeGone) {
   if (!Number.isFinite(ratio) || ratio <= 0) return 'pct-neutral';
   return ratio >= timeGone ? 'pct-green' : 'pct-red';
@@ -970,34 +1026,42 @@ function shiftMonthDate(dateStr, deltaMonths) {
   return `${yy}-${mm}-${dd}`;
 }
 
+function getPrevWorkingDateKey(refDate = new Date()) {
+  const dt = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+  dt.setDate(dt.getDate() - 1); // Strictly before today (excludes Today Exe / future sales)
+  while (dt.getDay() === 0) {
+    dt.setDate(dt.getDate() - 1); // Skip Sunday
+  }
+  return getLocalDateKey(dt);
+}
+
 function syncDsrDateInputsFromData() {
   const fromInp = $('dsrFromDate');
   const toInp = $('dsrToDate');
   if (!fromInp || !toInp) return;
 
+  const cutoffDate = getPrevWorkingDateKey();
   const salesDump = state.bookingData?.salesDumpRows || [];
   if (!state.dsrDateInitialized || !fromInp.value || !toInp.value) {
     if (salesDump.length > 0) {
-      let maxD = salesDump[0].fullDate;
+      // Only consider completed sales up to previous working day (never Today Exe / future!)
+      let maxD = '';
       for (const r of salesDump) {
-        if (r.fullDate > maxD) maxD = r.fullDate;
+        const fd = String(r.fullDate || '').slice(0, 10);
+        if (fd && fd <= cutoffDate && fd > maxD) maxD = fd;
       }
+      if (!maxD) maxD = cutoffDate;
       const latestYm = maxD.slice(0, 7);
-      let monthMin = maxD;
-      for (const r of salesDump) {
-        if (r.fullDate.startsWith(latestYm) && r.fullDate < monthMin) monthMin = r.fullDate;
-      }
-      fromInp.value = monthMin;
+      fromInp.value = `${latestYm}-01`;
       toInp.value = maxD;
     } else {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const d = String(now.getDate()).padStart(2, '0');
-      fromInp.value = `${y}-${m}-01`;
-      toInp.value = `${y}-${m}-${d}`;
+      fromInp.value = `${cutoffDate.slice(0, 7)}-01`;
+      toInp.value = cutoffDate;
     }
     state.dsrDateInitialized = true;
+  } else if (toInp.value > cutoffDate) {
+    // Prevent Sales Dump auto-sync from pushing TO DATE into Today Exe / future
+    toInp.value = cutoffDate;
   }
 }
 
@@ -2637,49 +2701,85 @@ function renderTodayPlan() {
     c.asking = Math.max(0, (c.tgt - c.ach) / remainingDays);
   }
 
-  // 2. Sampling Brand dropdown + SMS 3 (from Today Booking)
+  // 2. Sampling Brand dropdown (supports ⭐ Custom Brands) + SMS 3 (from Today Booking)
+  const customBrandsList = (typeof loadCustomSamplingBrands === 'function') ? loadCustomSamplingBrands() : [];
   const brandSel = $('todayPlanSamplingBrand');
   let samplingBrand = 'BUTTER SCOTCH';
+  let activeCustomBrand = null;
   if (brandSel) {
-    const prevBrand = brandSel.value || 'BUTTER SCOTCH';
+    const prevBrandVal = brandSel.value || 'BUTTER SCOTCH';
     const brandSet = new Set();
     for (const r of bookingRows) {
       if (r.brand) brandSet.add(r.brand);
     }
     const brands = Array.from(brandSet).sort();
     brandSel.innerHTML = '';
+    if (customBrandsList.length > 0) {
+      const ogC = document.createElement('optgroup');
+      ogC.label = '⭐ Custom Brands';
+      customBrandsList.forEach((cb) => {
+        const opt = document.createElement('option');
+        opt.value = 'CUSTOM::' + cb.id;
+        opt.textContent = '⭐ ' + cb.name + ' (' + (Array.isArray(cb.skus) ? cb.skus.length : 0) + ' SKUs)';
+        ogC.appendChild(opt);
+      });
+      brandSel.appendChild(ogC);
+    }
+    const ogB = document.createElement('optgroup');
+    ogB.label = 'Brands';
     if (brands.length === 0) {
       const opt = document.createElement('option');
       opt.value = 'BUTTER SCOTCH';
       opt.textContent = 'BUTTER SCOTCH';
-      brandSel.appendChild(opt);
+      ogB.appendChild(opt);
     } else {
       brands.forEach((b) => {
         const opt = document.createElement('option');
         opt.value = b;
         opt.textContent = b;
-        brandSel.appendChild(opt);
+        ogB.appendChild(opt);
       });
     }
-    if (brands.includes(prevBrand)) brandSel.value = prevBrand;
+    brandSel.appendChild(ogB);
+
+    const hasPrevCustom = prevBrandVal.startsWith('CUSTOM::') && customBrandsList.some((c) => 'CUSTOM::' + c.id === prevBrandVal);
+    if (hasPrevCustom) brandSel.value = prevBrandVal;
+    else if (brands.includes(prevBrandVal)) brandSel.value = prevBrandVal;
     else if (brands.includes('BUTTER SCOTCH')) brandSel.value = 'BUTTER SCOTCH';
     else if (brands.length > 0) brandSel.value = brands[0];
-    samplingBrand = brandSel.value;
+    else if (customBrandsList.length > 0) brandSel.value = 'CUSTOM::' + customBrandsList[0].id;
+
+    if (brandSel.value.startsWith('CUSTOM::')) {
+      activeCustomBrand = customBrandsList.find((c) => 'CUSTOM::' + c.id === brandSel.value) || null;
+      samplingBrand = activeCustomBrand ? activeCustomBrand.name : 'CUSTOM BRAND';
+    } else {
+      samplingBrand = brandSel.value;
+    }
   }
+
+  const customSkuSet = activeCustomBrand
+    ? new Set((activeCustomBrand.skus || []).map((s) => String(s || '').trim().toUpperCase()).filter(Boolean))
+    : null;
 
   const skuSel = $('todayPlanSamplingSku');
   let samplingSku = 'ALL SKUS';
   if (skuSel) {
     const prevSku = skuSel.value || 'ALL SKUS';
     const skuSet = new Set();
-    for (const r of bookingRows) {
-      if (!r.brand || !r.sku) continue;
-      if (r.brand.toUpperCase() === samplingBrand.toUpperCase()) {
-        skuSet.add(r.sku);
+    if (activeCustomBrand) {
+      (activeCustomBrand.skus || []).forEach((s) => { if (s) skuSet.add(s); });
+    } else {
+      for (const r of bookingRows) {
+        if (!r.brand || !r.sku) continue;
+        if (r.brand.toUpperCase() === samplingBrand.toUpperCase()) {
+          skuSet.add(r.sku);
+        }
       }
     }
     const skus = Array.from(skuSet).sort();
-    skuSel.innerHTML = '<option value="ALL SKUS">ALL SKUS (Brand Total)</option>';
+    skuSel.innerHTML = activeCustomBrand
+      ? `<option value="ALL SKUS">ALL CUSTOM SKUS (${skus.length})</option>`
+      : '<option value="ALL SKUS">ALL SKUS (Brand Total)</option>';
     skus.forEach((s) => {
       const opt = document.createElement('option');
       opt.value = s;
@@ -2694,9 +2794,16 @@ function renderTodayPlan() {
   let samplingCtn = 0;
   let samplingBills = 0;
   for (const r of bookingRows) {
-    if (!r.dsr || !r.brand) continue;
-    if (r.brand.toUpperCase() !== samplingBrand.toUpperCase()) continue;
-    if (samplingSku !== 'ALL SKUS' && String(r.sku || '').toUpperCase() !== samplingSku.toUpperCase()) continue;
+    if (!r.dsr) continue;
+    const skuUpper = String(r.sku || '').trim().toUpperCase();
+    if (activeCustomBrand) {
+      if (!skuUpper || !customSkuSet.has(skuUpper)) continue;
+      if (samplingSku !== 'ALL SKUS' && skuUpper !== String(samplingSku).trim().toUpperCase()) continue;
+    } else {
+      if (!r.brand) continue;
+      if (r.brand.toUpperCase() !== samplingBrand.toUpperCase()) continue;
+      if (samplingSku !== 'ALL SKUS' && skuUpper !== String(samplingSku).trim().toUpperCase()) continue;
+    }
     const div = brandDivMap[(r.brand || '').toUpperCase()] || '';
     const mapped = mapHistoricalDsrName(r.dsr, div) || r.dsr;
     if (allowed && !allowed.has(mapped) && !allowed.has(r.dsr)) continue;
@@ -3107,14 +3214,21 @@ function initIpcListeners() {
 
 const PORTALS_PIN_STORAGE_KEY = 'mayfair_portals_pin_v1';
 let portalsUnlocked = false;
+let pendingUnlockTarget = "autosync";
 function getPortalsPin() {
-  return localStorage.getItem(PORTALS_PIN_STORAGE_KEY) || '3269';
+  const saved = localStorage.getItem(PORTALS_PIN_STORAGE_KEY);
+  if (!saved || saved === '3269') {
+    try { localStorage.setItem(PORTALS_PIN_STORAGE_KEY, '2211'); } catch {}
+    return '2211';
+  }
+  return saved;
 }
 
 function initEvents() {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (btn.dataset.tab === 'autosync' && !portalsUnlocked) {
+        pendingUnlockTarget = 'autosync';
         if ($('portalsPinError')) $('portalsPinError').style.display = 'none';
         if ($('portalsPinInput')) $('portalsPinInput').value = '';
         $('portalsLockModal')?.classList.remove('hidden');
@@ -3190,9 +3304,12 @@ function initEvents() {
   });
 
   $('inputWorkingDays').addEventListener('input', (e) => {
-    state.settings.workingDays = Math.max(1, Number(e.target.value) || 27);
+    state.settings.workingDays = Math.max(1, Number(e.target.value) || 26);
+    if ($('dsrTotalDays')) $('dsrTotalDays').value = state.settings.workingDays;
+    syncAutoTimeGone({ force: true, save: false, push: false });
     window.api.saveSettings(state.settings);
     scheduleFirebasePush('Settings');
+    renderDashboard();
     renderBrandTracker();
     renderDsrLeaderboard();
     renderTodayPlan();
@@ -3200,18 +3317,23 @@ function initEvents() {
 
   $('inputDayPassed').addEventListener('input', (e) => {
     state.settings.dayPassed = Math.max(0, Number(e.target.value) || 0);
+    state.settings.manualDayPassedDate = getLocalDateKey();
+    if ($('dsrDaysPassed')) $('dsrDaysPassed').value = state.settings.dayPassed;
     window.api.saveSettings(state.settings);
     scheduleFirebasePush('Settings');
+    renderDashboard();
     renderBrandTracker();
     renderDsrLeaderboard();
     renderTodayPlan();
   });
 
   $('dsrTotalDays').addEventListener('input', (e) => {
-    state.settings.workingDays = Math.max(1, Number(e.target.value) || 27);
-    $('inputWorkingDays').value = state.settings.workingDays;
+    state.settings.workingDays = Math.max(1, Number(e.target.value) || 26);
+    if ($('inputWorkingDays')) $('inputWorkingDays').value = state.settings.workingDays;
+    syncAutoTimeGone({ force: true, save: false, push: false });
     window.api.saveSettings(state.settings);
     scheduleFirebasePush('Settings');
+    renderDashboard();
     renderBrandTracker();
     renderDsrLeaderboard();
     renderTodayPlan();
@@ -3219,15 +3341,23 @@ function initEvents() {
 
   $('dsrDaysPassed').addEventListener('input', (e) => {
     state.settings.dayPassed = Math.max(0, Number(e.target.value) || 0);
-    $('inputDayPassed').value = state.settings.dayPassed;
+    state.settings.manualDayPassedDate = getLocalDateKey();
+    if ($('inputDayPassed')) $('inputDayPassed').value = state.settings.dayPassed;
     window.api.saveSettings(state.settings);
     scheduleFirebasePush('Settings');
+    renderDashboard();
     renderBrandTracker();
     renderDsrLeaderboard();
     renderTodayPlan();
   });
 
-  $('dsrFromDate').addEventListener('change', renderDsrLeaderboard);
+  $('dsrFromDate').addEventListener('change', () => {
+    syncAutoTimeGone({ force: true, save: true, push: true });
+    renderDashboard();
+    renderBrandTracker();
+    renderDsrLeaderboard();
+    renderTodayPlan();
+  });
   $('dsrToDate').addEventListener('change', renderDsrLeaderboard);
 
   $('btnDsrViewSummary').addEventListener('click', () => {
@@ -3351,6 +3481,7 @@ function initEvents() {
   });
   $('btnStockMappingManager')?.addEventListener('click', () => openStockMappingModal(''));
   $('btnStockBrandOrder')?.addEventListener('click', openStockBrandOrderModal);
+  $('btnStockBrandCat')?.addEventListener('click', openStockBrandCatModal);
   $('btnStockHideForm')?.addEventListener('click', openStockHideModal);
   $('btnStockHideCols')?.addEventListener('click', () => {
     localStorage.setItem(STOCK_EFG_STORAGE_KEY, '1');
@@ -3455,6 +3586,31 @@ function initEvents() {
     $('stockBrandOrderModal')?.classList.add('hidden');
     renderStockReport();
     showToast('Brand Order save aur update ho gaya!');
+  });
+
+  $('btnCloseStockBrandCatModal')?.addEventListener('click', () => $('stockBrandCatModal')?.classList.add('hidden'));
+  $('stockBrandCatBackdrop')?.addEventListener('click', () => $('stockBrandCatModal')?.classList.add('hidden'));
+  $('srBrandCatSearch')?.addEventListener('input', renderStockBrandCatList);
+  $('btnResetStockBrandCat')?.addEventListener('click', () => {
+    saveStockBrandCategory({});
+    $('stockBrandCatModal')?.classList.add('hidden');
+    renderStockReport();
+    showToast('Brand categories default par reset ho gayin!');
+  });
+  $('btnSaveStockBrandCat')?.addEventListener('click', () => {
+    const map = { ...loadStockBrandCategory() };
+    $('srBrandCatList')?.querySelectorAll('.sr-brand-cat-row').forEach((row) => {
+      const b = (row.dataset.brand || '').trim().toUpperCase();
+      const sel = row.querySelector('.sr-brand-cat-sel');
+      const val = sel ? String(sel.value || '').trim().toUpperCase() : '';
+      if (b && ['BAK', 'BIS', 'CONF', 'OTHER'].includes(val)) {
+        map[b] = val;
+      }
+    });
+    saveStockBrandCategory(map);
+    $('stockBrandCatModal')?.classList.add('hidden');
+    renderStockReport();
+    showToast('Brand Categories save aur update ho gayin!');
   });
 
   $('btnCloseStockHideModal')?.addEventListener('click', () => $('stockHideModal')?.classList.add('hidden'));
@@ -3774,21 +3930,37 @@ async function bootstrap() {
   state.portals = init.portals;
 
   $('inputWorkingDays').value = state.settings.workingDays;
+  syncAutoTimeGone({ save: true, push: true });
   $('inputDayPassed').value = state.settings.dayPassed;
+  if ($('dsrTotalDays')) $('dsrTotalDays').value = state.settings.workingDays;
+  if ($('dsrDaysPassed')) $('dsrDaysPassed').value = state.settings.dayPassed;
+  setInterval(() => {
+    if (syncAutoTimeGone({ save: true, push: true })) {
+      renderDashboard();
+      renderBrandTracker();
+      renderDsrLeaderboard();
+      renderTodayPlan();
+    }
+  }, 5 * 60 * 1000);
   if ($('fileBadge') && state.bookingData) $('fileBadge').textContent = state.bookingData.fileName;
 
   initIpcListeners();
   initEvents();
+  initAdminPanelEvents();
 
   const tryUnlockPortals = () => {
     const entered = String($('portalsPinInput')?.value || '').trim();
     if (entered === getPortalsPin()) {
       portalsUnlocked = true;
       $('portalsLockModal')?.classList.add('hidden');
-      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-      document.querySelector('.tab-btn[data-tab="autosync"]')?.classList.add('active');
-      $('tab-autosync')?.classList.add('active');
+      if (pendingUnlockTarget === 'admin') {
+        openAdminPanelModal();
+      } else {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+        document.querySelector('.tab-btn[data-tab="autosync"]')?.classList.add('active');
+        $('tab-autosync')?.classList.add('active');
+      }
       renderPortalsTab();
       showToast('🔓 Portals & Login unlocked!');
     } else {
@@ -4572,8 +4744,30 @@ function saveStockHiddenKeys(setObj) {
   scheduleFirebasePush('Stock Hidden Brands');
 }
 
+const STOCK_BRAND_CAT_STORAGE_KEY = 'mayfair_stock_brand_category_v1';
+
+function loadStockBrandCategory() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STOCK_BRAND_CAT_STORAGE_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveStockBrandCategory(map) {
+  try {
+    localStorage.setItem(STOCK_BRAND_CAT_STORAGE_KEY, JSON.stringify(map || {}));
+    scheduleFirebasePush('Stock Brand Category');
+  } catch (_) {}
+}
+
 function getStockCategoryFromBrand(brandName) {
   const u = String(brandName || '').trim().toUpperCase();
+  const customCats = loadStockBrandCategory();
+  if (customCats[u] && ['BAK', 'BIS', 'CONF', 'OTHER'].includes(customCats[u])) {
+    return customCats[u];
+  }
   if (['BAKED CROISSANT', 'MAYFAIR DELIGHT', 'HEARTS'].includes(u)) return 'BAK';
   if (['A1', 'BESTO', 'CAFE', 'CREMO', 'SPECIAL', 'WOW'].includes(u)) return 'BIS';
   if ([
@@ -4611,13 +4805,16 @@ function getStockMappingLookup() {
     if (mat && sku) matToSku[String(mat).trim()] = String(sku).trim();
   }
   const skuToMat = {};
-  for (const [mat, sku] of Object.entries(STOCK_MAT_TO_SKU_BUILTIN)) {
-    if (!skuToMat[sku]) skuToMat[sku] = mat;
+  const skuToMats = {};
+  for (const [mat, sku] of Object.entries(matToSku)) {
+    const s = String(sku || '').trim();
+    const m = String(mat || '').trim();
+    if (!s || !m) continue;
+    if (!skuToMat[s]) skuToMat[s] = m;
+    if (!skuToMats[s]) skuToMats[s] = [];
+    if (!skuToMats[s].includes(m)) skuToMats[s].push(m);
   }
-  for (const [mat, sku] of Object.entries(custom)) {
-    if (mat && sku) skuToMat[String(sku).trim()] = String(mat).trim();
-  }
-  return { matToSku, skuToMat, custom };
+  return { matToSku, skuToMat, skuToMats, custom };
 }
 
 function detectStockBrandFromProductName(prodName) {
@@ -4641,12 +4838,19 @@ function detectStockBrandFromProductName(prodName) {
 function computeStockReport() {
   const stockRows = state.bookingData?.stockDataRows || [];
   const dispRows = state.bookingData?.stockDispatchRows || [];
-  const { matToSku, skuToMat } = getStockMappingLookup();
+  const { matToSku, skuToMats } = getStockMappingLookup();
 
   const dispDict = {};
+  const dispBySku = {};
+  let rawDispTotal = 0;
   for (const d of dispRows) {
-    if (!d.matCode) continue;
-    dispDict[d.matCode] = (dispDict[d.matCode] || 0) + (d.dispQty || 0);
+    const mat = String(d.matCode || '').trim();
+    if (!mat) continue;
+    const qty = Number(d.dispQty) || 0;
+    rawDispTotal += qty;
+    dispDict[mat] = (dispDict[mat] || 0) + qty;
+    const targetSku = matToSku[mat] || `M-${mat}`;
+    dispBySku[targetSku] = (dispBySku[targetSku] || 0) + qty;
   }
 
   const brandDict = {};
@@ -4741,8 +4945,8 @@ function computeStockReport() {
     for (const [sKey, info] of Object.entries(skus)) {
       const isUnmatched = sKey.startsWith('M-');
       const dispSku = isUnmatched ? sKey.slice(2) : sKey;
-      const matCode = isUnmatched ? dispSku : (skuToMat[sKey] || '');
-      const dispQty = matCode && dispDict[matCode] ? dispDict[matCode] : 0;
+      const mappedMats = isUnmatched ? [dispSku] : (skuToMats[sKey] || []);
+      const dispQty = dispBySku[sKey] || 0;
       const ctnSize = getStockLastNumberFromBracket(info.prodName);
       const totalQty = info.ctn + (info.box / ctnSize) + dispQty;
 
@@ -4756,7 +4960,8 @@ function computeStockReport() {
         box: info.box,
         disp: dispQty,
         total: totalQty,
-        isUnmatched
+        isUnmatched,
+        mappedMats
       });
 
       bCtn += info.ctn;
@@ -4807,7 +5012,7 @@ function computeStockReport() {
     grand.total += c.total;
   }
 
-  return { reportRows, grand, missingList, sortedBrands, stockRowsCount: stockRows.length, dispRowsCount: dispRows.length };
+  return { reportRows, grand, rawDispTotal, missingList, sortedBrands, stockRowsCount: stockRows.length, dispRowsCount: dispRows.length };
 }
 
 function renderStockReport() {
@@ -4826,7 +5031,11 @@ function renderStockReport() {
   if ($('srTotalDisp')) $('srTotalDisp').textContent = fmt(data.grand.disp, 2);
   if ($('srGrandTotal')) $('srGrandTotal').textContent = fmt(data.grand.total, 2);
   if ($('srStockMeta')) $('srStockMeta').textContent = `Stock_Data: ${data.stockRowsCount.toLocaleString()} rows`;
-  if ($('srDispMeta')) $('srDispMeta').textContent = `TODAY_DISPATCH: ${data.dispRowsCount.toLocaleString()} rows`;
+  if ($('srDispMeta')) {
+    const diff = data.rawDispTotal - data.grand.disp;
+    const diffTxt = Math.abs(diff) > 0.01 ? ` • ⚠ Diff: ${fmt(diff, 2)}` : ' • ✓ 100% Match';
+    $('srDispMeta').textContent = `TODAY_DISPATCH: ${data.dispRowsCount.toLocaleString()} rows (${fmt(data.rawDispTotal, 2)})${diffTxt}`;
+  }
   if ($('srMissingMeta')) $('srMissingMeta').textContent = `Missing Codes: ${data.missingList.length}`;
   if ($('srMissingCountBadge')) $('srMissingCountBadge').textContent = `${data.missingList.length} Missing`;
 
@@ -4846,7 +5055,7 @@ function renderStockReport() {
         return `
           <tr class="${rowCls}">
             <td class="left">${r.brand}</td>
-            <td class="${r.isUnmatched ? 'sr-sku-cell' : ''}">${r.skuCode}</td>
+            <td class="${r.isUnmatched ? 'sr-sku-cell' : ''}" title="${r.mappedMats && r.mappedMats.length ? 'Mapped MatCode(s): ' + r.mappedMats.join(', ') : ''}">${r.skuCode}</td>
             <td class="left">${r.prodName}</td>
             <td class="col-efg">${fmt(r.ctn, 2)}</td>
             <td class="col-efg">${fmt(r.box, 2)}</td>
@@ -4872,8 +5081,12 @@ function renderStockReport() {
   const mBody = $('stockMissingBody');
   const mFoot = $('stockMissingFoot');
   if (mBody && mFoot) {
+    const hiddenDispRows = data.reportRows.filter((r) => r.type === 'sku' && hiddenKeys.has(r.hideKey) && r.disp > 0);
+    const hiddenDispNote = hiddenDispRows.length
+      ? hiddenDispRows.map((h) => `<tr class="sr-missing-row"><td><strong>HIDDEN ${h.skuCode}</strong></td><td class="left">${h.prodName} (Hidden row — Manage Hide se unhide karein)</td><td>${fmt(h.disp, 2)}</td><td>⚠</td></tr>`).join('')
+      : '';
     if (data.missingList.length === 0) {
-      mBody.innerHTML = '<tr><td colspan="4" class="left">Koi Missing Material Code nahi hai — sab dispatch codes mapped hain!</td></tr>';
+      mBody.innerHTML = hiddenDispNote || '<tr><td colspan="4" class="left">Koi Missing Material Code nahi hai — sab dispatch codes mapped hain!</td></tr>';
       mFoot.innerHTML = '';
     } else {
       const mTotal = data.missingList.reduce((s, m) => s + m.dispQty, 0);
@@ -5143,6 +5356,57 @@ function openStockBrandOrderModal() {
   modal.classList.remove('hidden');
 }
 
+function renderStockBrandCatList() {
+  const listEl = $('srBrandCatList');
+  const badgeEl = $('srBrandCatOtherBadge');
+  if (!listEl) return;
+  const data = computeStockReport();
+  const q = ($('srBrandCatSearch')?.value || '').trim().toLowerCase();
+  const allBrands = Array.from(new Set([...data.sortedBrands, ...Object.keys(loadStockBrandCategory())]));
+
+  const rows = allBrands.map((b) => ({
+    brand: b,
+    cat: getStockCategoryFromBrand(b)
+  }));
+  const otherCount = rows.filter((r) => r.cat === 'OTHER').length;
+  if (badgeEl) {
+    badgeEl.textContent = otherCount > 0 ? `${otherCount} in OTHER` : 'All Mapped ✓';
+    badgeEl.style.background = otherCount > 0 ? '#fee2e2' : '#dcfce7';
+    badgeEl.style.color = otherCount > 0 ? '#991b1b' : '#166534';
+  }
+
+  // Sort OTHER brands FIRST so user sees unassigned brands immediately
+  rows.sort((a, b) => {
+    if ((a.cat === 'OTHER') !== (b.cat === 'OTHER')) return a.cat === 'OTHER' ? -1 : 1;
+    return a.brand.localeCompare(b.brand);
+  });
+
+  listEl.innerHTML = rows
+    .filter((r) => !q || r.brand.toLowerCase().includes(q))
+    .map((r) => {
+      const warn = r.cat === 'OTHER' ? ' <span style="font-size:11px;font-weight:700;color:#b91c1c;background:#fee2e2;padding:2px 6px;border-radius:6px;margin-left:6px;">OTHER</span>' : '';
+      return `
+        <div class="sr-brand-ord-row sr-brand-cat-row" data-brand="${r.brand.replace(/"/g, '&quot;')}">
+          <span class="new-brand-name">${r.brand}${warn}</span>
+          <select class="sr-brand-cat-sel" style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-weight:600;">
+            <option value="BAK" ${r.cat === 'BAK' ? 'selected' : ''}>BAKERY (BAK)</option>
+            <option value="BIS" ${r.cat === 'BIS' ? 'selected' : ''}>BISCUITS (BIS)</option>
+            <option value="CONF" ${r.cat === 'CONF' ? 'selected' : ''}>CONFECTIONERY (CONF)</option>
+            <option value="OTHER" ${r.cat === 'OTHER' ? 'selected' : ''}>OTHER</option>
+          </select>
+        </div>
+      `;
+    }).join('');
+}
+
+function openStockBrandCatModal() {
+  const modal = $('stockBrandCatModal');
+  if (!modal) return;
+  if ($('srBrandCatSearch')) $('srBrandCatSearch').value = '';
+  renderStockBrandCatList();
+  modal.classList.remove('hidden');
+}
+
 function openStockHideModal() {
   const modal = $('stockHideModal');
   const listEl = $('srHideCheckList');
@@ -5409,6 +5673,20 @@ const PS_DEFAULT_DATA = [
 ];
 
 const PS_HIDE_MARGINS_KEY = 'mayfair_ps_hide_margins_v1';
+const PS_UPDATED_AT_KEY = 'mayfair_ps_updated_at_v1';
+const PS_VERSION_KEY = 'mayfair_ps_version_v1';
+function getLocalPsUpdatedAt() {
+  return Number(localStorage.getItem(PS_UPDATED_AT_KEY) || '0') || 0;
+}
+function setLocalPsUpdatedAt(ts) {
+  try { localStorage.setItem(PS_UPDATED_AT_KEY, String(Number(ts) || 0)); } catch {}
+}
+function getLocalPsVersion() {
+  return Number(localStorage.getItem(PS_VERSION_KEY) || '0') || 0;
+}
+function setLocalPsVersion(v) {
+  try { localStorage.setItem(PS_VERSION_KEY, String(Math.max(0, Math.floor(Number(v) || 0)))); } catch {}
+}
 let psRowsState = [];
 
 function loadPsRows() {
@@ -5423,8 +5701,18 @@ function loadPsRows() {
 }
 
 function savePsRows() {
+  const ts = Date.now();
   try { localStorage.setItem(PS_STORAGE_KEY, JSON.stringify(psRowsState)); } catch {}
-  scheduleFirebasePush('Price Structure');
+  (async () => {
+    try {
+      const livePs = await pullPriceStructureLiveNode();
+      const nextVer = Math.max(getLocalPsVersion(), livePs?.ver || 0) + 1;
+      setLocalPsVersion(nextVer);
+      setLocalPsUpdatedAt(ts);
+      await pushPriceStructureLiveNode(ts, nextVer);
+    } catch {}
+    scheduleFirebasePush('Price Structure');
+  })();
 }
 
 function psExtractUnitMRP(desc) {
@@ -5459,8 +5747,12 @@ function computePsMetrics(item) {
   const totalMrp = psRound2(unitMrp * packPcs);
   const retTO = Number(item.retTO || 0);
   const wsTO = Number(item.wsTO || 0);
-  const invTP = Number(item.invTPExcl || 0);
   const fixedGst = Number(item.fixedGst || 0);
+  const displayTP = Number(item.displayTP || 0);
+  const rawInvTP = Number(item.invTPExcl || 0);
+  const invTP = rawInvTP > 0
+    ? rawInvTP
+    : (displayTP > 0 ? (item.isBakery ? psRound2(displayTP / 1.22) : psRound2(Math.max(0, displayTP - fixedGst))) : 0);
 
   const calcRate = (discPct, scheme, advFactor) => {
     const netExcl = psRound2(invTP * (1 - discPct)) - scheme;
@@ -5983,10 +6275,14 @@ function computeMetrics(item) {
   const totalMrp = round2(unitMrp * packPcs);
   const retTO = Number(item.retTO || 0);
   const wsTO = Number(item.wsTO || 0);
-  const invTP = Number(item.invTPExcl || 0);
   const fixedGst = Number(item.fixedGst || 0);
-  const baseTP = Number(item.displayTP || 0) > 0
-    ? Number(item.displayTP)
+  const displayTP = Number(item.displayTP || 0);
+  const rawInvTP = Number(item.invTPExcl || 0);
+  const invTP = rawInvTP > 0
+    ? rawInvTP
+    : (displayTP > 0 ? (item.isBakery ? round2(displayTP / 1.22) : round2(Math.max(0, displayTP - fixedGst))) : 0);
+  const baseTP = displayTP > 0
+    ? displayTP
     : (item.isBakery ? round2(invTP * 1.22) : round2(invTP + fixedGst));
 
   const calcRate = (discPct, scheme, advFactor) => {
@@ -6482,6 +6778,7 @@ function initPriceStructure() {
   let psEditingIdx = -1;
   let psCtxTargetIdx = -1;
   let psBaseTpManuallyEdited = false;
+  let psInvTpManuallyEdited = false;
 
   const populatePsGroupDropdown = (selectedGroup = '') => {
     const div = $('psNewDiv')?.value || 'BISCUITS';
@@ -6517,6 +6814,16 @@ function initPriceStructure() {
     if ($('psNewBaseTp')) $('psNewBaseTp').value = autoTp.toFixed(2);
   };
 
+  const autoCalcInvTpInModal = () => {
+    if (psInvTpManuallyEdited) return;
+    const div = $('psNewDiv')?.value || 'BISCUITS';
+    const baseTp = Number($('psNewBaseTp')?.value || 0);
+    const fixedGst = Number($('psNewFixedGst')?.value || 0);
+    if (baseTp <= 0) return;
+    const autoInv = div === 'BAKERY' ? psRound2(baseTp / 1.22) : psRound2(Math.max(0, baseTp - fixedGst));
+    if ($('psNewInvTpExcl')) $('psNewInvTpExcl').value = autoInv.toFixed(2);
+  };
+
   const openPsSkuModal = (editIdx = -1) => {
     psEditingIdx = editIdx;
     const item = editIdx >= 0 ? psRowsState[editIdx] : null;
@@ -6536,19 +6843,30 @@ function initPriceStructure() {
     if ($('psNewInvTpExcl')) $('psNewInvTpExcl').value = item ? Number(item.invTPExcl || 0) : '';
     if ($('psNewFixedGst')) $('psNewFixedGst').value = item ? Number(item.fixedGst || 0) : '';
     psBaseTpManuallyEdited = !!(item && Number(item.displayTP || 0) > 0);
+    psInvTpManuallyEdited = !!(item && Number(item.invTPExcl || 0) > 0);
     if (!psBaseTpManuallyEdited) autoCalcBaseTpInModal();
+    if (!psInvTpManuallyEdited) autoCalcInvTpInModal();
     $('psAddSkuModal')?.classList.remove('hidden');
   };
 
   $('psNewDiv')?.addEventListener('change', () => {
     populatePsGroupDropdown();
     autoCalcBaseTpInModal();
+    autoCalcInvTpInModal();
   });
-  $('psNewInvTpExcl')?.addEventListener('input', autoCalcBaseTpInModal);
-  $('psNewFixedGst')?.addEventListener('input', autoCalcBaseTpInModal);
+  $('psNewInvTpExcl')?.addEventListener('input', () => {
+    const val = ($('psNewInvTpExcl')?.value || '').trim();
+    psInvTpManuallyEdited = val !== '' && Number(val) > 0;
+    autoCalcBaseTpInModal();
+  });
+  $('psNewFixedGst')?.addEventListener('input', () => {
+    autoCalcBaseTpInModal();
+    autoCalcInvTpInModal();
+  });
   $('psNewBaseTp')?.addEventListener('input', () => {
     const val = ($('psNewBaseTp')?.value || '').trim();
     psBaseTpManuallyEdited = val !== '' && Number(val) > 0;
+    autoCalcInvTpInModal();
   });
   $('psNewGroupSelect')?.addEventListener('change', () => {
     const isNew = $('psNewGroupSelect')?.value === '__NEW__';
@@ -6621,11 +6939,14 @@ function initPriceStructure() {
       showToast('SKU Code aur Description lazmi likhein!');
       return;
     }
-    const invTPExcl = Number($('psNewInvTpExcl')?.value || 0);
+    let invTPExcl = Number($('psNewInvTpExcl')?.value || 0);
     const fixedGst = Number($('psNewFixedGst')?.value || 0);
     let displayTP = Number($('psNewBaseTp')?.value || 0);
     if (displayTP <= 0 && invTPExcl > 0) {
       displayTP = divMeta.isBakery ? psRound2(invTPExcl * 1.22) : psRound2(invTPExcl + fixedGst);
+    }
+    if (invTPExcl <= 0 && displayTP > 0) {
+      invTPExcl = divMeta.isBakery ? psRound2(displayTP / 1.22) : psRound2(Math.max(0, displayTP - fixedGst));
     }
     const newItem = {
       div,
@@ -6686,6 +7007,7 @@ let fbConfig = { dbUrl: '', authSecret: '', roomKey: 'rehman_br2_karachi', devic
 let fbEventSource = null;
 let fbPushTimer = null;
 let fbIsApplyingRemote = false;
+let fbIsPushing = false;
 
 function setCloudSyncBadge(mode, text) {
   const btn = $('btnCloudSync');
@@ -6714,10 +7036,69 @@ function buildFbEndpoint(node) {
   return `${base}/mayfair_sync/${encodeURIComponent(room)}/${node}.json${auth}`;
 }
 
+function toEpochMs(val) {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim()) {
+    const n = Number(val);
+    if (Number.isFinite(n)) return n;
+    const parsed = Date.parse(val);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
+async function pushPriceStructureLiveNode(tsOverride = 0, verOverride = 0) {
+  try {
+    if (!fbConfig.dbUrl || fbIsApplyingRemote) return false;
+    const url = buildFbEndpoint('ps_live');
+    if (!url) return false;
+    if (!Array.isArray(psRowsState) || psRowsState.length === 0) loadPsRows();
+    const ver = Math.max(0, Math.floor(Number(verOverride) || getLocalPsVersion() || 1));
+    const res = await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rows: psRowsState,
+        ver,
+        updatedAt: { '.sv': 'timestamp' },
+        clientTs: toEpochMs(tsOverride) || Date.now(),
+        clientId: FB_CLIENT_ID,
+        deviceName: fbConfig.deviceName || 'PC'
+      })
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function pullPriceStructureLiveNode() {
+  try {
+    if (!fbConfig.dbUrl) return null;
+    const url = buildFbEndpoint('ps_live');
+    if (!url) return null;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !Array.isArray(data.rows) || data.rows.length === 0) return null;
+    return {
+      rows: data.rows,
+      ver: Math.max(0, Math.floor(Number(data.ver) || 0)),
+      updatedAt: toEpochMs(data.updatedAt) || 0,
+      deviceName: data.deviceName || 'Cloud'
+    };
+  } catch {
+    return null;
+  }
+}
+
 function collectCloudPayload(reason = 'Update') {
   const readJson = (k, fallback) => {
     try { return JSON.parse(localStorage.getItem(k) || 'null') ?? fallback; } catch { return fallback; }
   };
+  if (!Array.isArray(psRowsState) || psRowsState.length === 0) {
+    loadPsRows();
+  }
   return {
     meta: {
       updatedAt: Date.now(),
@@ -6727,11 +7108,14 @@ function collectCloudPayload(reason = 'Update') {
     },
     bookingData: state.bookingData || null,
     tsoMapping: state.tsoMapping || {},
-    settings: state.settings || { workingDays: 27, dayPassed: 7 },
+    settings: state.settings || { workingDays: 26, dayPassed: 0 },
     psRowsState: psRowsState || [],
+    psVersion: getLocalPsVersion(),
+    psUpdatedAt: getLocalPsUpdatedAt(),
     stockMap: readJson(STOCK_MAP_STORAGE_KEY, {}),
     stockOrder: readJson(STOCK_ORDER_STORAGE_KEY, {}),
     stockHide: readJson(STOCK_HIDE_STORAGE_KEY, []),
+    stockBrandCategory: readJson(STOCK_BRAND_CAT_STORAGE_KEY, {}),
     customBrandDiv: readJson(CUSTOM_BRAND_DIV_STORAGE_KEY, {}),
     portalsPin: getPortalsPin(),
     cashMemoStore: {
@@ -6749,10 +7133,26 @@ async function applyCloudPayload(payload, fromDevice = 'Another PC') {
     if (payload.bookingData) state.bookingData = payload.bookingData;
     if (payload.tsoMapping) state.tsoMapping = payload.tsoMapping;
     if (payload.settings) state.settings = payload.settings;
-    if (Array.isArray(payload.psRowsState) && payload.psRowsState.length) {
-      psRowsState = payload.psRowsState;
-      localStorage.setItem(PS_STORAGE_KEY, JSON.stringify(psRowsState));
-        }
+    {
+      const livePs = await pullPriceStructureLiveNode();
+      const localVer = getLocalPsVersion();
+      const hasLocalCustom = !!localStorage.getItem(PS_STORAGE_KEY);
+      const chunkPsRows = Array.isArray(payload.psRowsState) && payload.psRowsState.length ? payload.psRowsState : null;
+      const chunkVer = Math.max(0, Math.floor(Number(payload.psVersion) || 0));
+
+      // Strictly version-based (clock-proof!): ps_live.ver > chunk.psVersion > local
+      // NEVER auto-push stale local Price Structure back over Firebase from applyCloudPayload().
+      if (livePs && (livePs.ver > localVer || (!hasLocalCustom && livePs.rows.length > 0))) {
+        psRowsState = livePs.rows;
+        localStorage.setItem(PS_STORAGE_KEY, JSON.stringify(psRowsState));
+        setLocalPsVersion(livePs.ver);
+        if (livePs.updatedAt > 0) setLocalPsUpdatedAt(livePs.updatedAt);
+      } else if (!livePs && chunkPsRows && (chunkVer > localVer || (!hasLocalCustom && localVer === 0))) {
+        psRowsState = chunkPsRows;
+        localStorage.setItem(PS_STORAGE_KEY, JSON.stringify(psRowsState));
+        if (chunkVer > 0) setLocalPsVersion(chunkVer);
+      }
+    }
     if (payload.stockMap && typeof payload.stockMap === 'object' && Object.keys(payload.stockMap).length > 0) {
       const mergedMap = { ...loadStockCustomMapping(), ...payload.stockMap };
       localStorage.setItem(STOCK_MAP_STORAGE_KEY, JSON.stringify(mergedMap));
@@ -6764,10 +7164,13 @@ async function applyCloudPayload(payload, fromDevice = 'Another PC') {
     if (Array.isArray(payload.stockHide) && payload.stockHide.length > 0) {
       localStorage.setItem(STOCK_HIDE_STORAGE_KEY, JSON.stringify(payload.stockHide));
     }
+    if (payload.stockBrandCategory && typeof payload.stockBrandCategory === 'object' && Object.keys(payload.stockBrandCategory).length > 0) {
+      localStorage.setItem(STOCK_BRAND_CAT_STORAGE_KEY, JSON.stringify({ ...loadStockBrandCategory(), ...payload.stockBrandCategory }));
+    }
     if (payload.customBrandDiv && typeof payload.customBrandDiv === 'object' && Object.keys(payload.customBrandDiv).length > 0) {
       localStorage.setItem(CUSTOM_BRAND_DIV_STORAGE_KEY, JSON.stringify(payload.customBrandDiv));
     }
-    if (payload.portalsPin) localStorage.setItem(PORTALS_PIN_STORAGE_KEY, String(payload.portalsPin));
+    if (payload.portalsPin && String(payload.portalsPin) !== '3269') localStorage.setItem(PORTALS_PIN_STORAGE_KEY, String(payload.portalsPin));
 
     await window.api?.applyCloudBookingData?.({
       bookingData: payload.bookingData,
@@ -6789,13 +7192,28 @@ async function applyCloudPayload(payload, fromDevice = 'Another PC') {
     renderStockReport();
     renderPriceStructure();
     if (payload.cashMemoStore) {
-      state.cashMemoStore = {
-        ...(state.cashMemoStore || {}),
-        invoices: payload.cashMemoStore.invoices || [],
-        rows: payload.cashMemoStore.rows || []
+      const reasonStr = String(payload.meta?.reason || '');
+      const isExplicitDumpReset = reasonStr === 'Reset Dump Filters & All Data' || reasonStr === 'Reset Cash Memo Store';
+      const nextStore = isExplicitDumpReset
+        ? { backupFolder: state.cashMemoStore?.backupFolder || '', invoices: [], rows: [] }
+        : (typeof mergeCashMemoData === 'function'
+            ? mergeCashMemoData(state.cashMemoStore, payload.cashMemoStore)
+            : {
+                ...(state.cashMemoStore || {}),
+                invoices: payload.cashMemoStore.invoices || [],
+                rows: payload.cashMemoStore.rows || []
+              });
+      state.cashMemoStore = nextStore;
+      if (isExplicitDumpReset) clearCachedMergedCashMemo();
+      else if ((nextStore.rows?.length || 0) > 0 || (nextStore.invoices?.length || 0) > 0) saveCachedMergedCashMemo(nextStore);
+      state.cashMemoDump = {
+        fromDate: isExplicitDumpReset ? '' : (state.cashMemoDump?.fromDate || ''),
+        toDate: isExplicitDumpReset ? '' : (state.cashMemoDump?.toDate || ''),
+        invoices: nextStore.invoices || [],
+        rows: nextStore.rows || []
       };
       if (typeof updateDumpSavedBadge === 'function') updateDumpSavedBadge();
-      if (typeof renderDumpDataTable === 'function') renderDumpDataTable(state.cashMemoStore.rows || [], 'Saved Cash Memo Dump');
+      if (typeof renderDumpDataReport === 'function') renderDumpDataReport();
     }
     if (Array.isArray(payload.dsrTrackingRows)) {
       state.dsrTrackingRows = payload.dsrTrackingRows;
@@ -6804,7 +7222,7 @@ async function applyCloudPayload(payload, fromDevice = 'Another PC') {
     }
     if (typeof renderDsrPerformanceReport === 'function') renderDsrPerformanceReport();
 
-    const ts = Number(payload.meta?.updatedAt || Date.now());
+    const ts = toEpochMs(payload.meta?.updatedAt) || Date.now();
     fbConfig.lastSyncAt = ts;
     await window.api?.saveFirebaseConfig?.({ lastSyncAt: ts });
     pushNotification('info', 'Cloud Sync Updated', `Centralized data synced from ${fromDevice}`);
@@ -6842,8 +7260,18 @@ async function pushToFirebase(reason = 'Auto Sync') {
   const stateUrl = buildFbEndpoint('state');
   const metaUrl = buildFbEndpoint('meta');
   if (!stateUrl || !metaUrl) return false;
+  fbIsPushing = true;
   setCloudSyncBadge('syncing', '🔄 Syncing...');
   try {
+    // Clock-proof version guard: NEVER push stale local Price Structure over a higher ps_live.ver
+    const livePs = await pullPriceStructureLiveNode();
+    const localVer = getLocalPsVersion();
+    if (livePs && livePs.ver > localVer) {
+      psRowsState = livePs.rows;
+      localStorage.setItem(PS_STORAGE_KEY, JSON.stringify(psRowsState));
+      setLocalPsVersion(livePs.ver);
+      if (livePs.updatedAt > 0) setLocalPsUpdatedAt(livePs.updatedAt);
+    }
     const payload = collectCloudPayload(reason);
     const jsonStr = JSON.stringify(payload);
     const compressedB64 = await compressStringToBase64(jsonStr);
@@ -6897,17 +7325,23 @@ async function pushToFirebase(reason = 'Auto Sync') {
     setCloudSyncBadge('error', '⚠️ Cloud Err');
     if ($('fbStatusBox')) $('fbStatusBox').textContent = `Error: ${err.message}`;
     return false;
+  } finally {
+    fbIsPushing = false;
   }
 }
 
 function scheduleFirebasePush(reason = 'Update') {
   if (!fbConfig.dbUrl || fbIsApplyingRemote) return;
   clearTimeout(fbPushTimer);
-  fbPushTimer = setTimeout(() => { pushToFirebase(reason); }, 300);
+  fbPushTimer = setTimeout(() => {
+    fbPushTimer = null;
+    pushToFirebase(reason);
+  }, 300);
 }
 
 async function pullFromFirebase(force = false) {
   if (!fbConfig.dbUrl) return false;
+  if (!force && (fbPushTimer || fbIsPushing)) return false;
   const metaUrl = buildFbEndpoint('meta');
   const stateUrl = buildFbEndpoint('state');
   if (!metaUrl || !stateUrl) return false;
@@ -6921,7 +7355,7 @@ async function pullFromFirebase(force = false) {
       setCloudSyncBadge('synced', '☁️ Connected');
       return false;
     }
-    if (!force && Number(meta.updatedAt) <= Number(fbConfig.lastSyncAt || 0)) {
+    if (!force && toEpochMs(meta.updatedAt) <= toEpochMs(fbConfig.lastSyncAt || 0)) {
       setCloudSyncBadge('synced', '☁️ Synced');
       return false;
     }
@@ -6975,8 +7409,9 @@ function startFirebaseRealtimeListener() {
         const meta = parsed?.data !== undefined ? parsed.data : parsed;
         if (!meta || !meta.updatedAt) return;
         if (meta.clientId === FB_CLIENT_ID) return;
-        if (Number(meta.updatedAt) > Number(fbConfig.lastSyncAt || 0)) {
-          await pullFromFirebase(true);
+        if (fbPushTimer || fbIsPushing) return;
+        if (toEpochMs(meta.updatedAt) > toEpochMs(fbConfig.lastSyncAt || 0)) {
+          await pullFromFirebase(false);
         }
       } catch {}
     };
@@ -7093,6 +7528,46 @@ async function initAutoSchedule() {
       pushNotification('info', 'Scheduled Auto-Sync', `Background sync completed at ${info?.time || ''}`);
     } catch {}
   });
+}
+
+async function copyHtmlTableToClipboard(tableEl, btnEl) {
+  if (!tableEl) return;
+  const rows = [];
+  const collect = (section) => {
+    if (!section) return;
+    Array.from(section.querySelectorAll('tr')).forEach((tr) => {
+      if (getComputedStyle(tr).display === 'none') return;
+      const cells = Array.from(tr.children).map((td) =>
+        String(td.innerText || td.textContent || '').replace(/[\r\n\t]+/g, ' ').trim()
+      );
+      if (cells.some((c) => c !== '')) rows.push(cells.join('\t'));
+    });
+  };
+  collect(tableEl.querySelector('thead'));
+  collect(tableEl.querySelector('tbody'));
+  collect(tableEl.querySelector('tfoot'));
+
+  if (rows.length === 0) {
+    showToast('Copy karne ke liye koi table data nahi hai.');
+    return;
+  }
+  const tsv = rows.join('\n');
+  try {
+    await navigator.clipboard.writeText(tsv);
+  } catch (_) {
+    const ta = document.createElement('textarea');
+    ta.value = tsv;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  if (btnEl) {
+    const prev = btnEl.textContent;
+    btnEl.textContent = `Copied (${rows.length})`;
+    setTimeout(() => { btnEl.textContent = prev; }, 2000);
+  }
+  showToast(`Table clipboard par copy ho gaya (${rows.length} rows)!`);
 }
 
 function cssRgbToArgbHex(rgbStr) {
@@ -7786,8 +8261,8 @@ function syncTrkDropdowns() {
 
 function parseSkuPackPerCtn(desc) {
   const s = String(desc || '').trim();
-  const parenMatch = s.match(/\([^)]*[xX×]\s*(\d+)\s*\)\s*$/);
-  if (parenMatch) return Number(parenMatch[1]) || 0;
+  const allParens = [...s.matchAll(/\([^)]*[xX×]\s*(\d+)\s*\)/g)];
+  if (allParens.length) return Number(allParens[allParens.length - 1][1]) || 0;
   const tailMatch = s.match(/[xX×]\s*(\d+)\s*$/);
   return tailMatch ? (Number(tailMatch[1]) || 0) : 0;
 }
@@ -8175,30 +8650,103 @@ function renderDsrPerformanceReport() {
       openPerfBrandModal(tr.dataset.brand, targetDsrs, ctx);
     });
   });
+
 }
 
-async function refreshCashMemoStoreFromDisk() {
+
+function mergeCashMemoData(baseStore, incomingStore) {
+  const invMap = new Map();
+  const invKey = (inv) => {
+    const doc = String(inv?.docNo || '').trim();
+    if (doc) return doc;
+    return `${inv?.docDate || ''}|${inv?.dsr || ''}|${inv?.popCode || ''}|${inv?.invoiceNetAmount || 0}`;
+  };
+  for (const inv of (baseStore?.invoices || [])) {
+    invMap.set(invKey(inv), inv);
+  }
+  for (const inv of (incomingStore?.invoices || [])) {
+    invMap.set(invKey(inv), inv);
+  }
+
+  const rowMap = new Map();
+  const rowKey = (r) => `${String(r?.docNo || '').trim()}|${String(r?.skuCode || '').trim()}|${String(r?.reason || '').trim()}|${Number(r?.soldCs) || 0}|${Number(r?.soldPcs) || 0}`;
+  for (const r of (baseStore?.rows || [])) {
+    rowMap.set(rowKey(r), r);
+  }
+  for (const r of (incomingStore?.rows || [])) {
+    rowMap.set(rowKey(r), r);
+  }
+
+  return {
+    backupFolder: baseStore?.backupFolder || incomingStore?.backupFolder || '',
+    invoices: Array.from(invMap.values()),
+    rows: Array.from(rowMap.values())
+  };
+}
+
+const CASH_MEMO_MERGED_KEY = 'mayfair_cash_memo_merged_v1';
+
+function readCachedMergedCashMemo() {
+  try {
+    const raw = localStorage.getItem(CASH_MEMO_MERGED_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      backupFolder: parsed.backupFolder || '',
+      invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
+      rows: Array.isArray(parsed.rows) ? parsed.rows : []
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedMergedCashMemo(store) {
+  try {
+    localStorage.setItem(CASH_MEMO_MERGED_KEY, JSON.stringify({
+      invoices: Array.isArray(store?.invoices) ? store.invoices : [],
+      rows: Array.isArray(store?.rows) ? store.rows : [],
+      savedAt: Date.now()
+    }));
+  } catch {}
+}
+
+function clearCachedMergedCashMemo() {
+  try { localStorage.removeItem(CASH_MEMO_MERGED_KEY); } catch {}
+}
+
+async function refreshCashMemoStoreFromDisk(shouldPush = false) {
   if (!window.api?.loadCashMemoStore) return;
   const res = await window.api.loadCashMemoStore();
   if (res?.ok) {
-    state.cashMemoStore = {
+    const cached = readCachedMergedCashMemo();
+    let merged = mergeCashMemoData(state.cashMemoStore, cached || { invoices: [], rows: [] });
+    merged = mergeCashMemoData(merged, {
       backupFolder: res.backupFolder || '',
       invoices: res.invoices || [],
       rows: res.rows || []
-    };
+    });
+    state.cashMemoStore = merged;
+    if (merged.rows.length || merged.invoices.length) {
+      saveCachedMergedCashMemo(merged);
+    }
     updateDumpSavedBadge();
-    if (!(state.cashMemoDump.rows || []).length && state.cashMemoStore.rows.length) {
+    if (merged.rows.length) {
       state.cashMemoDump = {
-        fromDate: '',
-        toDate: '',
-        invoices: state.cashMemoStore.invoices,
-        rows: state.cashMemoStore.rows
+        fromDate: state.cashMemoDump?.fromDate || '',
+        toDate: state.cashMemoDump?.toDate || '',
+        invoices: merged.invoices,
+        rows: merged.rows
       };
       renderDumpDataReport();
     }
     syncTrkDropdowns();
     renderDsrTrackingReport();
     renderDsrPerformanceReport();
+    if (shouldPush) {
+      setTimeout(() => { if (fbConfig?.dbUrl && (state.cashMemoStore?.rows?.length || 0) > 0) pushToFirebase('Auto Cash Memo Sync'); }, 1500);
+    }
   }
 }
 
@@ -8294,12 +8842,19 @@ function initDumpDataTab() {
     if (window.api?.clearCashMemoStore) {
       await window.api.clearCashMemoStore();
     }
+    clearCachedMergedCashMemo();
     saveExcludedTrkDocSet(new Set());
     state.cashMemoStore = { ...(state.cashMemoStore || {}), invoices: [], rows: [] };
     state.cashMemoDump = { fromDate: '', toDate: '', invoices: [], rows: [] };
     state.dsrTrackingRows = [];
     if (typeof updateDumpSavedBadge === 'function') updateDumpSavedBadge();
-    if (typeof renderDumpDataTable === 'function') renderDumpDataTable([], 'Saved Cash Memo Dump');
+    if ($('dumpSearchInput')) $('dumpSearchInput').value = '';
+    if (typeof renderDumpDataReport === 'function') renderDumpDataReport();
+    if ($('dumpDataTbody')) $('dumpDataTbody').innerHTML = '';
+    if ($('dumpKpiInvoices')) $('dumpKpiInvoices').textContent = '0';
+    if ($('dumpKpiRows')) $('dumpKpiRows').textContent = '0';
+    if ($('dumpKpiSold')) $('dumpKpiSold').textContent = '0 / 0';
+    if ($('dumpKpiNet')) $('dumpKpiNet').textContent = '0';
     if (typeof syncTrkDropdowns === 'function') syncTrkDropdowns();
     if (typeof renderDsrTrackingReport === 'function') renderDsrTrackingReport();
     if (typeof renderDsrPerformanceReport === 'function') renderDsrPerformanceReport();
@@ -8318,6 +8873,286 @@ function initDumpDataTab() {
     else if (!res?.canceled) showToast(res?.error || 'Export failed');
   });
 
+  const DUMP_FILTERS_STORAGE_KEY = 'mayfair_dump_filters_v1';
+  const DEFAULT_DUMP_CM_TYPES = [
+    { value: 'Cashmemo Normal', text: 'Cashmemo Normal' },
+    { value: 'CM Institutional sale', text: 'CM Institutional sale' },
+    { value: 'CM Counter sale', text: 'CM Counter sale' },
+    { value: 'Special Discount Cashmemo', text: 'Special Discount Cashmemo' }
+  ];
+  const fillDumpSel = (id, list, allLabel) => {
+    const sel = $(id);
+    if (!sel) return;
+    sel.innerHTML = `<option value="ALL">${allLabel}</option>` +
+      (list || []).map((o) => `<option value="${String(o.value).replace(/"/g, '&quot;')}">${o.text}</option>`).join('');
+  };
+  const readSavedDumpFilters = () => {
+    try {
+      const raw = localStorage.getItem(DUMP_FILTERS_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+  const saveDumpFilters = (listsOverride) => {
+    try {
+      const prev = readSavedDumpFilters() || {};
+      const payload = {
+        pjps: Array.isArray(listsOverride?.pjps) ? listsOverride.pjps : (Array.isArray(prev.pjps) ? prev.pjps : []),
+        sections: Array.isArray(listsOverride?.sections) ? listsOverride.sections : (Array.isArray(prev.sections) ? prev.sections : []),
+        cmTypes: Array.isArray(listsOverride?.cmTypes) && listsOverride.cmTypes.length ? listsOverride.cmTypes : (Array.isArray(prev.cmTypes) && prev.cmTypes.length ? prev.cmTypes : []),
+        fromDate: $('dumpFromDate')?.value || '',
+        toDate: $('dumpToDate')?.value || '',
+        pjpValue: $('dumpPjpSelect')?.value || 'ALL',
+        sectionValue: $('dumpSectionSelect')?.value || 'ALL',
+        cmTypeValue: $('dumpCmTypeSelect')?.value || 'ALL',
+        statusLabel: $('dumpStatusSelect')?.value || 'All',
+        savedAt: Date.now()
+      };
+      localStorage.setItem(DUMP_FILTERS_STORAGE_KEY, JSON.stringify(payload));
+    } catch {}
+  };
+  const restoreDumpFilters = () => {
+    const saved = readSavedDumpFilters();
+    if (!saved) return;
+    if (Array.isArray(saved.pjps) && saved.pjps.length) fillDumpSel('dumpPjpSelect', saved.pjps, 'All PJPs / DSRs');
+    if (Array.isArray(saved.sections) && saved.sections.length) fillDumpSel('dumpSectionSelect', saved.sections, 'All Sections');
+    if (Array.isArray(saved.cmTypes) && saved.cmTypes.length) fillDumpSel('dumpCmTypeSelect', saved.cmTypes, 'All Types');
+    if (saved.fromDate && $('dumpFromDate')) $('dumpFromDate').value = saved.fromDate;
+    if (saved.toDate && $('dumpToDate')) $('dumpToDate').value = saved.toDate;
+    if (saved.pjpValue && $('dumpPjpSelect')) $('dumpPjpSelect').value = saved.pjpValue;
+    if (saved.sectionValue && $('dumpSectionSelect')) $('dumpSectionSelect').value = saved.sectionValue;
+    if (saved.cmTypeValue && $('dumpCmTypeSelect')) $('dumpCmTypeSelect').value = saved.cmTypeValue;
+    if (saved.statusLabel && $('dumpStatusSelect')) $('dumpStatusSelect').value = saved.statusLabel;
+    if ((saved.pjps?.length || saved.sections?.length) && $('dumpProgressText')) {
+      $('dumpProgressText').textContent = `💾 Saved filters loaded (${saved.pjps?.length || 0} PJPs, ${saved.sections?.length || 0} Sections). Next day ke liye "Reset Filters" dabayein.`;
+    }
+  };
+  restoreDumpFilters();
+  ['dumpFromDate', 'dumpToDate', 'dumpPjpSelect', 'dumpSectionSelect', 'dumpCmTypeSelect', 'dumpStatusSelect'].forEach((id) => {
+    $(id)?.addEventListener('change', () => saveDumpFilters());
+  });
+
+  const DUMP_RESET_VER_KEY = 'mayfair_dump_reset_ver_v1';
+  const getDumpResetFbUrl = () => {
+    try {
+      const base = String(fbConfig?.dbUrl || '').trim().replace(/\/+$/, '');
+      if (!base) return '';
+      const room = String(fbConfig?.roomKey || 'rehman_br2_karachi').trim() || 'rehman_br2_karachi';
+      return `${base}/mayfair_sync/${encodeURIComponent(room)}/dump_reset.json`;
+    } catch {
+      return '';
+    }
+  };
+  const getLocalDumpResetVer = () => {
+    try { return parseInt(localStorage.getItem(DUMP_RESET_VER_KEY) || '0', 10) || 0; } catch { return 0; }
+  };
+  const setLocalDumpResetVer = (v) => {
+    try { localStorage.setItem(DUMP_RESET_VER_KEY, String(v || 0)); } catch {}
+  };
+  const resetLocalDumpFilterUi = () => {
+    try { localStorage.removeItem(DUMP_FILTERS_STORAGE_KEY); } catch {}
+    fillDumpSel('dumpPjpSelect', [], 'All PJPs / DSRs');
+    fillDumpSel('dumpSectionSelect', [], 'All Sections');
+    fillDumpSel('dumpCmTypeSelect', DEFAULT_DUMP_CM_TYPES, 'All Types');
+    if ($('dumpPjpSelect')) $('dumpPjpSelect').value = 'ALL';
+    if ($('dumpSectionSelect')) $('dumpSectionSelect').value = 'ALL';
+    if ($('dumpCmTypeSelect')) $('dumpCmTypeSelect').value = 'ALL';
+    if ($('dumpStatusSelect')) $('dumpStatusSelect').value = 'All';
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    if ($('dumpFromDate')) $('dumpFromDate').value = todayIso;
+    if ($('dumpToDate')) $('dumpToDate').value = todayIso;
+  };
+  const applyLocalDumpAllReset = async () => {
+    resetLocalDumpFilterUi();
+    if (window.api?.clearCashMemoStore) {
+      try { await window.api.clearCashMemoStore(); } catch {}
+    }
+    clearCachedMergedCashMemo();
+    if (typeof saveExcludedTrkDocSet === 'function') saveExcludedTrkDocSet(new Set());
+    state.cashMemoStore = { ...(state.cashMemoStore || {}), invoices: [], rows: [] };
+    state.cashMemoDump = { fromDate: '', toDate: '', invoices: [], rows: [] };
+    state.dsrTrackingRows = [];
+    if (typeof updateDumpSavedBadge === 'function') updateDumpSavedBadge();
+    if ($('dumpSearchInput')) $('dumpSearchInput').value = '';
+    if (typeof renderDumpDataReport === 'function') renderDumpDataReport();
+    if ($('dumpDataTbody')) $('dumpDataTbody').innerHTML = '';
+    if ($('dumpKpiInvoices')) $('dumpKpiInvoices').textContent = '0';
+    if ($('dumpKpiRows')) $('dumpKpiRows').textContent = '0';
+    if ($('dumpKpiSold')) $('dumpKpiSold').textContent = '0 / 0';
+    if ($('dumpKpiNet')) $('dumpKpiNet').textContent = '0';
+    if (typeof syncTrkDropdowns === 'function') syncTrkDropdowns();
+    if (typeof renderDsrTrackingReport === 'function') renderDsrTrackingReport();
+    if (typeof renderDsrPerformanceReport === 'function') renderDsrPerformanceReport();
+  };
+  let isCheckingDumpReset = false;
+  const checkRemoteDumpReset = async () => {
+    if (isCheckingDumpReset) return;
+    const url = getDumpResetFbUrl();
+    if (!url) return;
+    isCheckingDumpReset = true;
+    try {
+      const resp = await fetch(`${url}?_t=${Date.now()}`, { cache: 'no-store' });
+      if (!resp.ok) return;
+      const remote = await resp.json();
+      if (!remote || typeof remote !== 'object') return;
+      const remoteVer = parseInt(remote.ver || 0, 10) || 0;
+      const localVer = getLocalDumpResetVer();
+      if (remoteVer > localVer) {
+        await applyLocalDumpAllReset();
+        setLocalDumpResetVer(remoteVer);
+        if ($('dumpProgressText')) $('dumpProgressText').textContent = '🔄 Dusre PC se Filters & Dump Data reset ho gaya — ab fresh load karein.';
+        showToast('🔄 Filters & Dump Data dusre PC se sync reset ho gaya!');
+      }
+    } catch {} finally {
+      isCheckingDumpReset = false;
+    }
+  };
+  const DUMP_FILTERS_VER_KEY = 'mayfair_dump_filters_ver_v1';
+  const getDumpFiltersFbUrl = () => {
+    try {
+      const base = String(fbConfig?.dbUrl || '').trim().replace(/\/+$/, '');
+      if (!base) return '';
+      const room = String(fbConfig?.roomKey || 'rehman_br2_karachi').trim() || 'rehman_br2_karachi';
+      return `${base}/mayfair_sync/${encodeURIComponent(room)}/dump_filters.json`;
+    } catch {
+      return '';
+    }
+  };
+  const getLocalDumpFiltersVer = () => {
+    try { return parseInt(localStorage.getItem(DUMP_FILTERS_VER_KEY) || '0', 10) || 0; } catch { return 0; }
+  };
+  const setLocalDumpFiltersVer = (v) => {
+    try { localStorage.setItem(DUMP_FILTERS_VER_KEY, String(v || 0)); } catch {}
+  };
+  const pushDumpFiltersToCloud = async (payload) => {
+    const url = getDumpFiltersFbUrl();
+    if (!url) return;
+    let baseVer = getLocalDumpFiltersVer();
+    try {
+      const r0 = await fetch(`${url}?_t=${Date.now()}`, { cache: 'no-store' });
+      if (r0.ok) {
+        const d0 = await r0.json();
+        const rVer = parseInt(d0?.ver || 0, 10) || 0;
+        if (rVer > baseVer) baseVer = rVer;
+      }
+    } catch {}
+    const nextVer = baseVer + 1;
+    setLocalDumpFiltersVer(nextVer);
+    try {
+      await fetch(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...payload,
+          ver: nextVer,
+          updatedAt: { '.sv': 'timestamp' },
+          clientTs: Date.now()
+        })
+      });
+    } catch {}
+  };
+  let isCheckingDumpFilters = false;
+  const checkRemoteDumpFilters = async () => {
+    if (isCheckingDumpFilters) return;
+    const url = getDumpFiltersFbUrl();
+    if (!url) return;
+    isCheckingDumpFilters = true;
+    try {
+      const resp = await fetch(`${url}?_t=${Date.now()}`, { cache: 'no-store' });
+      if (!resp.ok) return;
+      const remote = await resp.json();
+      if (!remote || typeof remote !== 'object') return;
+      const remoteVer = parseInt(remote.ver || 0, 10) || 0;
+      const localVer = getLocalDumpFiltersVer();
+      if (remoteVer > localVer) {
+        if (remote.cleared) {
+          resetLocalDumpFilterUi();
+          setLocalDumpFiltersVer(remoteVer);
+          if ($('dumpProgressText')) $('dumpProgressText').textContent = '🔄 Dusre PC se filters reset ho gaye — ab fresh load karein.';
+          return;
+        }
+        const pjps = Array.isArray(remote.pjps) ? remote.pjps : [];
+        const sections = Array.isArray(remote.sections) ? remote.sections : [];
+        const cmTypes = Array.isArray(remote.cmTypes) && remote.cmTypes.length ? remote.cmTypes : [];
+        if (pjps.length || sections.length) {
+          if (pjps.length) fillDumpSel('dumpPjpSelect', pjps, 'All PJPs / DSRs');
+          if (sections.length) fillDumpSel('dumpSectionSelect', sections, 'All Sections');
+          if (cmTypes.length) fillDumpSel('dumpCmTypeSelect', cmTypes, 'All Types');
+          if (remote.fromDate && $('dumpFromDate')) $('dumpFromDate').value = remote.fromDate;
+          if (remote.toDate && $('dumpToDate')) $('dumpToDate').value = remote.toDate;
+          saveDumpFilters({ pjps, sections, cmTypes });
+          setLocalDumpFiltersVer(remoteVer);
+          if ($('dumpProgressText')) $('dumpProgressText').textContent = `☁️ Filters dusre PC se sync ho gaye! (${pjps.length} PJPs, ${sections.length} Sections)`;
+          showToast(`☁️ S&D Filters sync ho gaye (${pjps.length} PJPs, ${sections.length} Sections)`);
+        }
+      }
+    } catch {} finally {
+      isCheckingDumpFilters = false;
+    }
+  };
+
+  setTimeout(checkRemoteDumpReset, 1800);
+  setTimeout(checkRemoteDumpFilters, 2200);
+  setInterval(checkRemoteDumpReset, 10000);
+  setInterval(checkRemoteDumpFilters, 10000);
+
+  $('btnResetDumpFilters')?.addEventListener('click', async () => {
+    resetLocalDumpFilterUi();
+    await pushDumpFiltersToCloud({ cleared: true, pjps: [], sections: [], cmTypes: [] });
+    if ($('dumpProgressText')) $('dumpProgressText').textContent = 'Filters reset ho gaye (har PC ke liye) — ab fresh "Load S&D Filters" dabayein.';
+    showToast('🗑️ Dump Data filters reset ho gaye!');
+  });
+
+  $('btnResetDumpAllSync')?.addEventListener('click', async () => {
+    if (!confirm('Kya aap S&D Filters aur saara saved Dump / Tracking data HAR PC se reset karna chahte hain?\n(Price List bilkul safe rahegi, sirf Dump Filters & Data clear hoga.)')) return;
+    const btn = $('btnResetDumpAllSync');
+    const prevText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Resetting...'; }
+    try {
+      const url = getDumpResetFbUrl();
+      let baseVer = getLocalDumpResetVer();
+      if (url) {
+        try {
+          const r0 = await fetch(`${url}?_t=${Date.now()}`, { cache: 'no-store' });
+          if (r0.ok) {
+            const d0 = await r0.json();
+            const rVer = parseInt(d0?.ver || 0, 10) || 0;
+            if (rVer > baseVer) baseVer = rVer;
+          }
+        } catch {}
+      }
+      const nextVer = baseVer + 1;
+      await applyLocalDumpAllReset();
+      setLocalDumpResetVer(nextVer);
+      if (url) {
+        try {
+          await fetch(url, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ver: nextVer,
+              resetAt: { '.sv': 'timestamp' },
+              clientTs: Date.now(),
+              reason: 'Reset Filters & All Data'
+            })
+          });
+        } catch {}
+      }
+      await pushDumpFiltersToCloud({ cleared: true, pjps: [], sections: [], cmTypes: [] });
+      if (typeof pushToFirebase === 'function' && fbConfig?.dbUrl) {
+        pushToFirebase('Reset Dump Filters & All Data');
+      }
+      if ($('dumpProgressText')) $('dumpProgressText').textContent = '✅ Filters & All Dump Data HAR PC ke liye reset ho gaya! Ab fresh load karein.';
+      showToast('🧹 Filters & All Data har PC se reset ho gaya!');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = prevText; }
+    }
+  });
+
   $('btnLoadDumpFilters')?.addEventListener('click', async () => {
     if (!window.api?.fetchCashMemoFilters) return;
     const btn = $('btnLoadDumpFilters');
@@ -8332,17 +9167,27 @@ function initDumpDataTab() {
         if ($('dumpProgressText')) $('dumpProgressText').textContent = '❌ ' + (res?.error || 'Filters load nahi ho sake.');
         return;
       }
-      const fillSel = (id, list, allLabel) => {
-        const sel = $(id);
-        if (!sel) return;
-        sel.innerHTML = `<option value="ALL">${allLabel}</option>` +
-          (list || []).map((o) => `<option value="${String(o.value).replace(/"/g, '&quot;')}">${o.text}</option>`).join('');
-      };
-      fillSel('dumpPjpSelect', res.pjps, 'All PJPs / DSRs');
-      fillSel('dumpSectionSelect', res.sections, 'All Sections');
-      if (res.cmTypes && res.cmTypes.length) fillSel('dumpCmTypeSelect', res.cmTypes, 'All Types');
-      if ($('dumpProgressText')) $('dumpProgressText').textContent = `✅ Filters loaded! (${res.pjps?.length || 0} PJPs, ${res.sections?.length || 0} Sections)`;
-      showToast('S&D Filters load ho gaye!');
+      fillDumpSel('dumpPjpSelect', res.pjps, 'All PJPs / DSRs');
+      fillDumpSel('dumpSectionSelect', res.sections, 'All Sections');
+      if (res.cmTypes && res.cmTypes.length) fillDumpSel('dumpCmTypeSelect', res.cmTypes, 'All Types');
+      const loadedPjps = res.pjps || [];
+      const loadedSections = res.sections || [];
+      const loadedCmTypes = res.cmTypes && res.cmTypes.length ? res.cmTypes : [];
+      saveDumpFilters({
+        pjps: loadedPjps,
+        sections: loadedSections,
+        cmTypes: loadedCmTypes
+      });
+      await pushDumpFiltersToCloud({
+        cleared: false,
+        pjps: loadedPjps,
+        sections: loadedSections,
+        cmTypes: loadedCmTypes,
+        fromDate: $('dumpFromDate')?.value || '',
+        toDate: $('dumpToDate')?.value || ''
+      });
+      if ($('dumpProgressText')) $('dumpProgressText').textContent = `✅ Filters loaded & synced to all PCs! (${loadedPjps.length} PJPs, ${loadedSections.length} Sections)`;
+      showToast('☁️ S&D Filters load & har PC pe sync ho gaye!');
     } finally {
       btn.disabled = false;
       btn.textContent = prev;
@@ -8381,7 +9226,7 @@ function initDumpDataTab() {
         rows: res.rows || []
       };
       renderDumpDataReport();
-      await refreshCashMemoStoreFromDisk();
+      await refreshCashMemoStoreFromDisk(true);
       if ($('dumpProgressText')) $('dumpProgressText').textContent = `✅ Saved & Ready: ${res.rows?.length || 0} SKU rows across ${res.invoices?.length || 0} invoices (${res.fromDate} -> ${res.toDate})`;
       showToast(`✅ ${res.rows?.length || 0} SKU rows fetch aur save ho gayin!`);
     } catch (err) {
@@ -8402,52 +9247,300 @@ function initDumpDataTab() {
 }
 initDumpDataTab();
 
+// === ADMIN PANEL & AI LIVE EDITOR ===
+async function openAdminPanelModal() {
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+  $('tab-adminpanel')?.classList.add('active');
+  await loadAdminAiConfigUi();
+  await loadAdminBackupsUi();
+  checkDriveUpdateBanner(true);
+  setTimeout(() => $('adminAiPrompt')?.focus(), 80);
+}
 
-// === MOBILE ADMIN PANEL HANDLERS ===
-document.addEventListener('DOMContentLoaded', () => {
-  initUniversalCopyTableButtons();
-  $('btnOpenAdminPanel')?.addEventListener('click', () => {
-    const go = () => {
-      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-      $('tab-adminpanel')?.classList.add('active');
-    };
-    if (typeof requestPortalsUnlock === 'function') {
-      requestPortalsUnlock(go);
-    } else {
-      go();
+async function loadAdminAiConfigUi() {
+  if (!window.api?.adminAiGetConfig) return;
+  const res = await window.api.adminAiGetConfig();
+  if (res?.ok) {
+    if ($('adminAiModel')) $('adminAiModel').value = res.model || 'gemini-3.5-flash-lite';
+    if ($('adminConfigStatus')) {
+      $('adminConfigStatus').textContent = res.hasKey
+        ? `✅ Key Saved (${res.maskedKey})`
+        : '⚠️ API Key abhi save nahi hai';
+    }
+  }
+}
+
+async function loadAdminBackupsUi() {
+  const list = $('adminBackupsList');
+  if (!list || !window.api?.adminAiListBackups) return;
+  const res = await window.api.adminAiListBackups();
+  const items = res?.backups || [];
+  if (!items.length) {
+    list.innerHTML = '<div style="padding:14px;text-align:center;color:var(--text-muted);font-size:12px;">Abhi tak koi AI backup nahi bana.</div>';
+    return;
+  }
+  list.innerHTML = items.map((b) => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg);">
+      <div style="min-width:0;">
+        <div style="font-weight:700;font-size:11.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.summary || b.prompt || 'Backup')}</div>
+        <div style="font-size:10.5px;color:var(--text-muted);">${new Date(b.timestamp).toLocaleString()} • ${escapeHtml((b.files || []).join(', '))}</div>
+      </div>
+      <button class="btn btn-sm btn-secondary btn-admin-rollback" data-bkp="${escapeHtml(b.id)}" type="button" style="flex-shrink:0;padding:4px 8px;font-size:11px;">↩️ Restore</button>
+    </div>
+  `).join('');
+
+  list.querySelectorAll('.btn-admin-rollback').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.bkp;
+      btn.disabled = true;
+      btn.textContent = 'Restoring...';
+      const r = await window.api.adminAiRollback(id);
+      if (!r?.ok) {
+        alert(r?.error || 'Restore failed');
+        btn.disabled = false;
+        btn.textContent = '↩️ Restore';
+      }
+    });
+  });
+}
+
+function appendAdminChatMessage(role, htmlBody) {
+  const box = $('adminChatMessages');
+  if (!box) return null;
+  const div = document.createElement('div');
+  div.className = `admin-msg ${role === 'user' ? 'admin-msg-user' : 'admin-msg-ai'}`;
+  div.innerHTML = `
+    <div class="admin-msg-avatar">${role === 'user' ? 'D' : '✨'}</div>
+    <div class="admin-msg-body">${htmlBody}</div>
+  `;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return div;
+}
+
+function initAdminPanelEvents() {
+  $('btnAdminPanel')?.addEventListener('click', () => {
+    if (!window.api?.adminAiGetConfig) {
+      alert('Admin AI Live Editor sirf Desktop Electron App me available hai.');
+      return;
+    }
+    if (!portalsUnlocked) {
+      pendingUnlockTarget = 'admin';
+      if ($('portalsPinError')) $('portalsPinError').style.display = 'none';
+      if ($('portalsPinInput')) $('portalsPinInput').value = '';
+      $('portalsLockModal')?.classList.remove('hidden');
+      setTimeout(() => $('portalsPinInput')?.focus(), 50);
+      return;
+    }
+    openAdminPanelModal();
+  });
+
+  $('btnAdminBackDash')?.addEventListener('click', () => {
+    document.querySelector('.tab-btn[data-tab="dashboard"]')?.click();
+  });
+
+  $('btnAdminSaveConfig')?.addEventListener('click', async () => {
+    const key = String($('adminAiApiKey')?.value || '').trim();
+    const model = String($('adminAiModel')?.value || 'gemini-3.5-flash-lite');
+    const res = await window.api.adminAiSaveConfig({ geminiApiKey: key || undefined, model });
+    if (res?.ok) {
+      if ($('adminAiApiKey')) $('adminAiApiKey').value = '';
+      await loadAdminAiConfigUi();
+      if ($('adminConfigStatus')) $('adminConfigStatus').textContent = `✅ Saved (${res.maskedKey || 'No Key'})`;
     }
   });
-  $('btnAdminBackDash')?.addEventListener('click', () => {
-    document.querySelector('[data-tab="dashboard"]')?.click();
+
+  $('btnAdminRefreshBackups')?.addEventListener('click', loadAdminBackupsUi);
+
+  const loadAdminMobileGhConfigUi = async () => {
+    if (!window.api?.adminGetMobileGhConfig) return;
+    const cfg = await window.api.adminGetMobileGhConfig();
+    if ($('adminGhRepo') && cfg?.repo) $('adminGhRepo').value = cfg.repo;
+    if ($('adminGhBranch') && cfg?.branch) $('adminGhBranch').value = cfg.branch;
+    const st = $('adminMobileGhStatus');
+    if (st) {
+      const parts = [];
+      if (cfg?.hasToken) parts.push(`✅ Token (${cfg.maskedToken})`);
+      if (cfg?.lastCommitSha) parts.push(`Last: ${cfg.lastCommitSha}`);
+      st.textContent = parts.join(' • ') || 'Repo aur Token save kar ke 1-click push karein.';
+    }
+  };
+  loadAdminMobileGhConfigUi();
+
+  $('btnAdminSaveMobileGh')?.addEventListener('click', async () => {
+    const repo = String($('adminGhRepo')?.value || '').trim();
+    const branch = String($('adminGhBranch')?.value || 'main').trim() || 'main';
+    const token = String($('adminGhToken')?.value || '').trim();
+    const res = await window.api.adminSaveMobileGhConfig({ repo, branch, token: token || undefined });
+    if (res?.ok) {
+      if ($('adminGhToken')) $('adminGhToken').value = '';
+      await loadAdminMobileGhConfigUi();
+      showToast('✅ GitHub Mobile settings save ho gayin!');
+    }
   });
+
+  $('btnAdminPushMobileGh')?.addEventListener('click', async () => {
+    const btn = $('btnAdminPushMobileGh');
+    const st = $('adminMobileGhStatus');
+    const repo = String($('adminGhRepo')?.value || '').trim();
+    const branch = String($('adminGhBranch')?.value || 'main').trim() || 'main';
+    const token = String($('adminGhToken')?.value || '').trim();
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Pushing...';
+    }
+    if (st) st.textContent = '⏳ Drive se latest Mobile PWA bundle la kar GitHub par push ho raha hai...';
+    const res = await window.api.adminPushMobileToGithub({ repo, branch, token: token || undefined });
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🚀 Push Mobile Update';
+    }
+    if (res?.ok) {
+      if ($('adminGhToken')) $('adminGhToken').value = '';
+      if (st) st.textContent = `✅ Pushed ${res.fileCount} files (v${res.version}) • Commit ${res.commitSha}`;
+      showToast(`🚀 Mobile App GitHub par push ho gaya! (${res.commitSha})`);
+    } else {
+      if (st) st.textContent = `❌ ${res?.error || 'GitHub push failed'}`;
+      showToast(`❌ ${res?.error || 'GitHub push failed'}`);
+    }
+  });
+
   $('btnAdminChangePin')?.addEventListener('click', () => {
     const p1 = String($('adminNewPinInput')?.value || '').trim();
     const p2 = String($('adminConfirmPinInput')?.value || '').trim();
     const st = $('adminPinStatus');
-    if (p1.length < 4) { if (st) st.textContent = '⚠️ Password kam az kam 4 characters ka ho.'; return; }
-    if (p1 !== p2) { if (st) st.textContent = '❌ Dono passwords match nahi kar rahe.'; return; }
-    const key = typeof PORTALS_PIN_STORAGE_KEY !== 'undefined' ? PORTALS_PIN_STORAGE_KEY : 'mayfair_portals_pin';
-    localStorage.setItem(key, p1);
+    if (p1.length < 4) {
+      if (st) st.textContent = '⚠️ Password kam az kam 4 characters ka ho.';
+      return;
+    }
+    if (p1 !== p2) {
+      if (st) st.textContent = '❌ Dono passwords match nahi kar rahe.';
+      return;
+    }
+    localStorage.setItem(PORTALS_PIN_STORAGE_KEY, p1);
     if ($('adminNewPinInput')) $('adminNewPinInput').value = '';
     if ($('adminConfirmPinInput')) $('adminConfirmPinInput').value = '';
-    if (st) st.textContent = '✅ Password updated!';
-    if (typeof showToast === 'function') showToast('🔒 Admin & Portals password change ho gaya!');
+    if (st) st.textContent = '✅ Password updated & synced!';
+    if (typeof scheduleFirebasePush === 'function') scheduleFirebasePush('Admin Password');
+    showToast('🔒 Admin & Portals password update ho gaya!');
   });
-  $('btnMobileClearCache')?.addEventListener('click', async () => {
-    try {
-      if ('serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.unregister()));
-      }
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
-      }
-    } catch {}
-    location.reload();
+
+
+  $('btnDriveSyncUpdate')?.addEventListener('click', async () => {
+    const btn = $('btnDriveSyncUpdate');
+    const badge = $('driveUpdateBadge');
+    if (!window.api?.driveApplyAppUpdate) return;
+    btn.disabled = true;
+    if (badge) badge.textContent = '⏳ Drive se check & download ho raha hai...';
+    const chk = await checkDriveUpdateBanner(false);
+    if (!chk?.ok) { btn.disabled = false; return; }
+    if (chk.upToDate) {
+      btn.disabled = false;
+      return;
+    }
+    const res = await window.api.driveApplyAppUpdate();
+    btn.disabled = false;
+    if (!res?.ok) {
+      if (badge) badge.textContent = '❌ ' + (res?.error || 'Update failed');
+      return;
+    }
+    if (res.needsRestart) {
+      if (badge) badge.textContent = `✅ Updated (${res.files.join(', ')}) — Restarting...`;
+      setTimeout(() => window.api.driveRelaunchApp(), 900);
+    } else {
+      if (badge) badge.textContent = `✅ Updated (${res.files.join(', ')}) — Reloading...`;
+    }
   });
-});
+
+  setTimeout(() => checkDriveUpdateBanner(true), 4000);
+
+  const sendPrompt = async () => {
+    const promptEl = $('adminAiPrompt');
+    const prompt = String(promptEl?.value || '').trim();
+    const targetFile = String($('adminAiTargetFile')?.value || 'auto');
+    if (!prompt) return;
+
+    appendAdminChatMessage('user', `<div>${escapeHtml(prompt)}</div>`);
+    if (promptEl) promptEl.value = '';
+    $('btnAdminAiPreview').disabled = true;
+    if ($('adminAiStatus')) $('adminAiStatus').textContent = '⏳ Gemini soch raha hai...';
+
+    const thinkingNode = appendAdminChatMessage('ai', '<em>⏳ Code analyze aur patch generate ho raha hai...</em>');
+    const res = await window.api.adminAiGeneratePatch({ prompt, targetFile });
+    $('btnAdminAiPreview').disabled = false;
+    if ($('adminAiStatus')) $('adminAiStatus').textContent = '';
+
+    if (!res?.ok) {
+      if (thinkingNode) {
+        thinkingNode.querySelector('.admin-msg-body').innerHTML = `<span style="color:#dc2626;font-weight:700;">❌ ${escapeHtml(res?.error || 'Failed')}</span>`;
+      }
+      return;
+    }
+
+    const patchPayload = { prompt, summary: res.summary, edits: res.edits };
+    const diffText = res.edits.map((e, i) =>
+      `[${i + 1}] ${e.file}\n--- OLD ---\n${e.search}\n+++ NEW +++\n${e.replace}`
+    ).join('\n\n----------------\n\n');
+
+    if (thinkingNode) {
+      const body = thinkingNode.querySelector('.admin-msg-body');
+      body.innerHTML = `
+        <div style="font-weight:800; color:var(--primary); margin-bottom:4px;">✅ ${escapeHtml(res.summary || 'Update Ready')}</div>
+        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">Files: ${escapeHtml(res.edits.map((e) => e.file).join(', '))}</div>
+        <pre class="admin-diff-pre">${escapeHtml(diffText)}</pre>
+        <button class="btn btn-sm btn-apply-patch" type="button" style="background:#059669;color:#fff;font-weight:800;">🚀 Apply &amp; Live Reload</button>
+      `;
+      const applyBtn = body.querySelector('.btn-apply-patch');
+      applyBtn?.addEventListener('click', async () => {
+        applyBtn.disabled = true;
+        applyBtn.textContent = '⏳ Applying & Backing Up...';
+        const applyRes = await window.api.adminAiApplyPatch(patchPayload);
+        if (!applyRes?.ok) {
+          applyBtn.disabled = false;
+          applyBtn.textContent = '🚀 Apply & Live Reload';
+          appendAdminChatMessage('ai', `<span style="color:#dc2626;font-weight:700;">❌ ${escapeHtml(applyRes?.error || 'Apply failed')}</span>`);
+        } else {
+          applyBtn.textContent = '✅ Applied! Reloading...';
+        }
+      });
+      const box = $('adminChatMessages');
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+  };
+
+  $('btnAdminAiPreview')?.addEventListener('click', sendPrompt);
+  $('adminAiPrompt')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendPrompt();
+    }
+  });
+}
+
+
+async function checkDriveUpdateBanner(silent = true) {
+  if (!window.api?.driveCheckAppUpdate) return null;
+  const badge = $('driveUpdateBadge');
+  const adminBtn = $('btnAdminPanel');
+  if (!silent && badge) badge.textContent = '⏳ Drive check ho raha hai...';
+  const res = await window.api.driveCheckAppUpdate();
+  if (!res?.ok) {
+    if (!silent && badge) badge.textContent = '❌ ' + (res?.error || 'Check failed');
+    return res;
+  }
+  if (res.upToDate) {
+    if (badge) badge.textContent = `✅ Up to Date (v${res.version || 'latest'})`;
+    if (adminBtn) adminBtn.textContent = '🛠️ Admin';
+  } else {
+    if (badge) badge.textContent = `🆕 Update Ready: v${res.version} (${res.changedFiles.length} files)`;
+    if (adminBtn) adminBtn.textContent = `🛠️ Admin •${res.changedFiles.length}`;
+    if (silent && typeof addNotification === 'function') {
+      addNotification(`App Update Ready (v${res.version}): Admin Studio khol kar "Sync Update from Drive" dabayein.`, 'info');
+    }
+  }
+  return res;
+}
 
 
 // === DANISH PORTFOLIO MODAL ===
@@ -8506,55 +9599,136 @@ function refreshAfterTrkInvoiceToggle() {
   if (typeof renderDsrPerformanceReport === 'function') renderDsrPerformanceReport();
 }
 
+let trkExpandedInvoiceDoc = null;
+
+function getDsrScopedTrkInvoiceSummaries() {
+  const allInvs = getAllTrkInvoiceSummaries();
+  const selDsrRaw = $('trkDsrSelect')?.value || 'ALL';
+  if (!selDsrRaw || selDsrRaw === 'ALL') return { list: allInvs, selectedDsr: 'ALL' };
+  const targetClean = cleanZeroDsrName(selDsrRaw).toLowerCase();
+  const list = allInvs.filter((inv) => {
+    const invClean = cleanZeroDsrName(inv.dsr || '').toLowerCase();
+    return invClean === targetClean || invClean.includes(targetClean) || targetClean.includes(invClean);
+  });
+  return { list, selectedDsr: selDsrRaw };
+}
+
+function buildTrkInvoiceSkuDetailHtml(docNo) {
+  const rows = (state.cashMemoStore?.rows || []).filter((r) => String(r?.docNo || '').trim() === String(docNo || '').trim());
+  if (!rows.length) {
+    return '<tr><td colspan="8" style="padding:10px 14px;background:#f8fafc;color:var(--text-muted);font-size:12px;">Is invoice ki SKU details nahi milin.</td></tr>';
+  }
+  let totalCtn = 0;
+  let totalVal = 0;
+  const skuRowsHtml = rows.map((r) => {
+    const cs = Number(r.soldCs) || 0;
+    const dzn = Number(r.soldDzn) || 0;
+    const pcs = Number(r.soldPcs) || 0;
+    const pack = typeof parseSkuPackPerCtn === 'function' ? parseSkuPackPerCtn(r.skuDescription) : 0;
+    const rowPcs = (pack > 0 ? cs * pack : cs) + dzn + pcs;
+    const rowCtn = pack > 0 ? (rowPcs / pack) : cs;
+    const rowVal = (Number(r.skuValue) || 0) > 0 ? Number(r.skuValue) : (Number(r.skuDiscount) || 0);
+    totalCtn += rowCtn;
+    totalVal += rowVal;
+    const descEsc = String(r.skuDescription || '-').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const codeEsc = String(r.skuCode || '-').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `
+      <tr style="border-bottom:1px solid #e2e8f0;font-size:11.5px;">
+        <td style="padding:5px 8px;font-family:monospace;color:#334155;">${codeEsc}</td>
+        <td style="padding:5px 8px;color:#0f172a;font-weight:500;">${descEsc}</td>
+        <td style="padding:5px 8px;text-align:right;">${cs}</td>
+        <td style="padding:5px 8px;text-align:right;">${dzn}</td>
+        <td style="padding:5px 8px;text-align:right;">${pcs}</td>
+        <td style="padding:5px 8px;text-align:right;font-weight:700;color:#1d4ed8;">${rowCtn.toFixed(4)}</td>
+        <td style="padding:5px 8px;text-align:right;font-weight:600;">${Math.round(rowVal).toLocaleString()}</td>
+      </tr>
+    `;
+  }).join('');
+
+  return `
+    <tr class="trk-inv-detail-row" style="background:#f1f5f9;">
+      <td colspan="8" style="padding:8px 14px 12px 36px;border-bottom:2px solid #cbd5e1;">
+        <div style="font-size:11px;font-weight:700;color:#1e3a8a;margin-bottom:6px;">
+          🧾 Invoice #${String(docNo).replace(/</g, '&lt;')} — Sold SKUs (${rows.length} items · ${totalCtn.toFixed(4)} CTN · Rs. ${Math.round(totalVal).toLocaleString()})
+        </div>
+        <div style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;">
+          <table style="width:100%;border-collapse:collapse;">
+            <thead>
+              <tr style="background:#e2e8f0;font-size:10.5px;color:#334155;text-transform:uppercase;">
+                <th style="padding:5px 8px;text-align:left;">SKU Code</th>
+                <th style="padding:5px 8px;text-align:left;">SKU Name</th>
+                <th style="padding:5px 8px;text-align:right;">CS</th>
+                <th style="padding:5px 8px;text-align:right;">DZN</th>
+                <th style="padding:5px 8px;text-align:right;">PCS</th>
+                <th style="padding:5px 8px;text-align:right;">CTN Qty</th>
+                <th style="padding:5px 8px;text-align:right;">Value</th>
+              </tr>
+            </thead>
+            <tbody>${skuRowsHtml}</tbody>
+          </table>
+        </div>
+      </td>
+    </tr>
+  `;
+}
+
 function renderTrkInvoiceModal() {
   const tbody = $('trkInvoiceTbody');
   if (!tbody) return;
-  const allInvs = getAllTrkInvoiceSummaries();
+  const { list: scopedInvs, selectedDsr } = getDsrScopedTrkInvoiceSummaries();
   const excl = getExcludedTrkDocSet();
   const q = ($('trkInvoiceSearch')?.value || '').trim().toLowerCase();
 
   let selCount = 0;
   let selCtn = 0;
-  for (const inv of allInvs) {
+  for (const inv of scopedInvs) {
     if (!excl.has(inv.docNo)) {
       selCount += 1;
       selCtn += inv.ctn;
     }
   }
   if ($('trkInvoiceModalSummary')) {
-    $('trkInvoiceModalSummary').textContent = `${selCount} / ${allInvs.length} Selected · ${selCtn.toFixed(2)} CTN`;
+    const dsrTag = selectedDsr !== 'ALL' ? ` · ${cleanZeroDsrName(selectedDsr)}` : '';
+    $('trkInvoiceModalSummary').textContent = `${selCount} / ${scopedInvs.length} Selected · ${selCtn.toFixed(4)} CTN${dsrTag}`;
   }
 
   const filtered = q
-    ? allInvs.filter((i) => `${i.docNo} ${i.popCode} ${i.popName} ${i.dsr} ${i.section}`.toLowerCase().includes(q))
-    : allInvs;
+    ? scopedInvs.filter((i) => `${i.docNo} ${i.popCode} ${i.popName} ${i.dsr} ${i.section}`.toLowerCase().includes(q))
+    : scopedInvs;
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--text-muted);">Koi invoice nahi mili. Pehle Dump Data se invoices fetch karein.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--text-muted);">Selected DSR ki koi invoice nahi mili. Pehle Dump Data se invoices fetch karein.</td></tr>';
     return;
   }
 
   tbody.innerHTML = filtered.map((inv) => {
     const checked = !excl.has(inv.docNo);
-    return `
-      <tr class="trk-inv-row" data-doc="${inv.docNo.replace(/"/g, '&quot;')}" style="cursor:pointer;${checked ? '' : 'opacity:0.55;background:rgba(239,68,68,0.06);'}">
+    const isExpanded = trkExpandedInvoiceDoc === inv.docNo;
+    const docAttr = inv.docNo.replace(/"/g, '&quot;');
+    const popLabel = `${inv.popCode} — ${inv.popName || '-'}`;
+    const mainRow = `
+      <tr class="trk-inv-row" data-doc="${docAttr}" style="cursor:pointer;${checked ? '' : 'opacity:0.55;background:rgba(239,68,68,0.06);'}${isExpanded ? 'background:rgba(37,99,235,0.08);' : ''}">
         <td style="text-align:center;">
-          <input type="checkbox" class="trk-inv-chk" data-doc="${inv.docNo.replace(/"/g, '&quot;')}" ${checked ? 'checked' : ''} style="width:16px;height:16px;cursor:pointer;" />
+          <input type="checkbox" class="trk-inv-chk" data-doc="${docAttr}" ${checked ? 'checked' : ''} style="width:16px;height:16px;cursor:pointer;" />
         </td>
         <td style="font-family:monospace;font-weight:700;">${inv.docNo}</td>
-        <td><strong>${inv.popCode}</strong> — ${inv.popName || '-'}</td>
+        <td class="trk-inv-pop-cell" data-pop-toggle="1" data-doc="${docAttr}" title="Click kar ke is shop ki sold SKUs dekhein" style="cursor:pointer;color:#1d4ed8;">
+          <span style="display:inline-block;width:14px;font-size:11px;">${isExpanded ? '▾' : '▸'}</span><strong style="text-decoration:underline;text-underline-offset:2px;">${inv.popCode}</strong> — <span style="text-decoration:underline;text-underline-offset:2px;">${inv.popName || '-'}</span>
+        </td>
         <td style="font-size:11px;">${inv.dsr}<br/><span style="color:var(--text-muted);">${inv.section || '-'}</span></td>
         <td>${inv.docDate || '-'}</td>
         <td style="text-align:right;">${inv.skus}</td>
-        <td style="text-align:right;font-weight:700;">${inv.ctn.toFixed(2)}</td>
+        <td style="text-align:right;font-weight:700;">${inv.ctn.toFixed(4)}</td>
         <td style="text-align:right;">${Math.round(inv.val).toLocaleString()}</td>
       </tr>
     `;
+    return isExpanded ? (mainRow + buildTrkInvoiceSkuDetailHtml(inv.docNo)) : mainRow;
   }).join('');
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   $('btnTrkInvoiceFilter')?.addEventListener('click', () => {
+    trkExpandedInvoiceDoc = null;
     renderTrkInvoiceModal();
     $('trkInvoiceModal')?.classList.remove('hidden');
   });
@@ -8564,6 +9738,15 @@ document.addEventListener('DOMContentLoaded', () => {
   $('trkInvoiceSearch')?.addEventListener('input', () => renderTrkInvoiceModal());
 
   $('trkInvoiceTbody')?.addEventListener('click', (e) => {
+    const popCell = e.target.closest('.trk-inv-pop-cell');
+    if (popCell) {
+      e.stopPropagation();
+      const docNo = popCell.dataset.doc;
+      if (!docNo) return;
+      trkExpandedInvoiceDoc = (trkExpandedInvoiceDoc === docNo) ? null : docNo;
+      renderTrkInvoiceModal();
+      return;
+    }
     const row = e.target.closest('tr.trk-inv-row');
     if (!row) return;
     const docNo = row.dataset.doc;
@@ -8579,15 +9762,1211 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   $('btnTrkInvSelectAll')?.addEventListener('click', () => {
-    saveExcludedTrkDocSet(new Set());
+    const excl = getExcludedTrkDocSet();
+    const { list: scopedInvs } = getDsrScopedTrkInvoiceSummaries();
+    scopedInvs.forEach((i) => excl.delete(i.docNo));
+    saveExcludedTrkDocSet(excl);
     renderTrkInvoiceModal();
     refreshAfterTrkInvoiceToggle();
   });
 
   $('btnTrkInvUnselectAll')?.addEventListener('click', () => {
-    const allDocs = getAllTrkInvoiceSummaries().map((i) => i.docNo);
-    saveExcludedTrkDocSet(new Set(allDocs));
+    const excl = getExcludedTrkDocSet();
+    const { list: scopedInvs } = getDsrScopedTrkInvoiceSummaries();
+    scopedInvs.forEach((i) => excl.add(i.docNo));
+    saveExcludedTrkDocSet(excl);
     renderTrkInvoiceModal();
     refreshAfterTrkInvoiceToggle();
   });
 });
+
+
+// ==================== WHATSAPP AI BOT (24/7 HUGGING FACE + FIREBASE) ====================
+const WA_BOT_CFG_KEY = 'mayfair_wa_bot_cfg_v1';
+function loadLocalWaBotConfig() {
+  try {
+    const raw = localStorage.getItem(WA_BOT_CFG_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+function saveLocalWaBotConfig(cfg) {
+  try { localStorage.setItem(WA_BOT_CFG_KEY, JSON.stringify(cfg || {})); } catch {}
+}
+
+function getAllKnownDsrNamesForWa() {
+  const bd = state.bookingData || {};
+  const set = new Set();
+  (bd.targetRows || []).forEach((r) => { if (r.dsr) set.add(String(r.dsr).trim()); });
+  (bd.salesDumpRows || []).forEach((r) => { if (r.dsr) set.add(String(r.dsr).trim()); });
+  (bd.outletRows || []).forEach((r) => { if (r.dsr) set.add(String(r.dsr).trim()); });
+  return Array.from(set).sort();
+}
+
+function renderWaBotRosterModal() {
+  const tbody = $('waRosterTbody');
+  if (!tbody) return;
+  const cfg = loadLocalWaBotConfig();
+  const phoneMap = new Map((Array.isArray(cfg.dsrRoster) ? cfg.dsrRoster : []).map((r) => [r.dsrName, r.phone || '']));
+  const dsrs = getAllKnownDsrNamesForWa();
+  if (!dsrs.length) {
+    tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;padding:20px;color:var(--text-muted);">Pehle Target / Dump data load karein taake DSRs ki list aaye.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = dsrs.map((d) => {
+    const ph = phoneMap.get(d) || '';
+    return `
+      <tr>
+        <td style="font-weight:700;">${d.replace(/</g, '&lt;')}</td>
+        <td><input type="text" class="wa-dsr-phone-inp" data-dsr="${d.replace(/"/g, '&quot;')}" value="${ph.replace(/"/g, '&quot;')}" placeholder="03XX-XXXXXXX" style="width:100%;height:30px;padding:0 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;" /></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const cfg = loadLocalWaBotConfig();
+  if ($('adminWaBotUrl') && cfg.botUrl) $('adminWaBotUrl').value = cfg.botUrl;
+  if ($('adminWaAdminPhones') && Array.isArray(cfg.adminPhones)) $('adminWaAdminPhones').value = cfg.adminPhones.join(', ');
+  if ($('adminWaBotEnabled')) $('adminWaBotEnabled').checked = cfg.botEnabled !== false;
+
+  $('btnAdminWaRoster')?.addEventListener('click', () => {
+    renderWaBotRosterModal();
+    $('waBotRosterModal')?.classList.remove('hidden');
+  });
+  $('btnCloseWaRosterModal')?.addEventListener('click', () => $('waBotRosterModal')?.classList.add('hidden'));
+  $('waBotRosterBackdrop')?.addEventListener('click', () => $('waBotRosterModal')?.classList.add('hidden'));
+
+  $('btnAdminOpenWaQr')?.addEventListener('click', () => {
+    const url = ($('adminWaBotUrl')?.value || '').trim();
+    if (!url) { showToast('Pehle Hugging Face Space URL darj karein!'); return; }
+    window.open(url, '_blank');
+  });
+
+  $('btnSaveWaConfigCloud')?.addEventListener('click', async () => {
+    const btn = $('btnSaveWaConfigCloud');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Syncing...'; }
+    try {
+      const botUrl = ($('adminWaBotUrl')?.value || '').trim();
+      const adminPhones = ($('adminWaAdminPhones')?.value || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const botEnabled = Boolean($('adminWaBotEnabled')?.checked);
+      const dsrRoster = [];
+      document.querySelectorAll('.wa-dsr-phone-inp').forEach((inp) => {
+        const phone = (inp.value || '').trim();
+        if (phone) dsrRoster.push({ dsrName: inp.dataset.dsr, phone });
+      });
+
+      let geminiApiKey = '';
+      let geminiModel = 'gemini-2.0-flash';
+      try {
+        const aiCfg = await window.api?.adminGetAiConfig?.();
+        if (aiCfg?.apiKey) geminiApiKey = aiCfg.apiKey;
+        if (aiCfg?.model) geminiModel = aiCfg.model;
+      } catch {}
+
+      const localCfg = { botUrl, adminPhones, botEnabled, dsrRoster };
+      saveLocalWaBotConfig(localCfg);
+
+      const dbUrl = (fbConfig?.dbUrl || 'https://mayfair-sales-pro-default-rtdb.asia-southeast1.firebasedatabase.app').replace(/\/+$/, '');
+      const roomKey = (fbConfig?.roomKey || 'rehman_br2_karachi').trim();
+      const res = await fetch(`${dbUrl}/rooms/${encodeURIComponent(roomKey)}/whatsappConfig.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...localCfg, geminiApiKey, geminiModel, updatedAt: Date.now() })
+      });
+      if (!res.ok) throw new Error(`Firebase HTTP ${res.status}`);
+
+      if ($('adminWaBotStatus')) $('adminWaBotStatus').textContent = `✅ Synced ${dsrRoster.length} DSRs to Cloud`;
+      $('waBotRosterModal')?.classList.add('hidden');
+      showToast(`✅ WhatsApp Bot config (${dsrRoster.length} DSRs) Firebase par sync ho gayi!`);
+    } catch (e) {
+      showToast('❌ Sync error: ' + e.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '☁️ Save & Sync to Cloud'; }
+    }
+  });
+});
+
+
+// ============================================================
+// Admin Studio — Local Portal Sync (Pakistan IP)
+// ============================================================
+document.addEventListener('DOMContentLoaded', async () => {
+  const syncBtnEl = $('btnAdminRunLocalSync');
+  if (!syncBtnEl) return;
+
+  const statusEl = $('adminLocalSyncStatus');
+  const logEl = $('adminLocalSyncLog');
+  const setStatus = (txt, color) => {
+    if (!statusEl) return;
+    statusEl.textContent = txt;
+    statusEl.style.color = color || 'var(--text-muted)';
+  };
+  const getCfgFromUi = () => ({
+    folder: ($('adminLocalSyncFolder')?.value || '').trim(),
+    dssUser: ($('adminLocalDssUser')?.value || '').trim(),
+    dssPass: ($('adminLocalDssPass')?.value || '').trim(),
+    sndDistId: ($('adminLocalSndDistId')?.value || '').trim(),
+    sndUser: ($('adminLocalSndUser')?.value || '').trim(),
+    sndPass: ($('adminLocalSndPass')?.value || '').trim()
+  });
+
+  try {
+    const res = await window.api?.localSyncGetConfig?.();
+    if (res?.ok && res.config) {
+      const c = res.config;
+      if ($('adminLocalSyncFolder')) $('adminLocalSyncFolder').value = c.folder || '';
+      if ($('adminLocalDssUser')) $('adminLocalDssUser').value = c.dssUser || '';
+      if ($('adminLocalDssPass')) $('adminLocalDssPass').value = c.dssPass || '';
+      if ($('adminLocalSndDistId')) $('adminLocalSndDistId').value = c.sndDistId || '';
+      if ($('adminLocalSndUser')) $('adminLocalSndUser').value = c.sndUser || '';
+      if ($('adminLocalSndPass')) $('adminLocalSndPass').value = c.sndPass || '';
+    }
+  } catch {}
+
+  window.api?.onLocalSyncLog?.((chunk) => {
+    if (!logEl) return;
+    logEl.style.display = 'block';
+    logEl.textContent += String(chunk || '');
+    logEl.scrollTop = logEl.scrollHeight;
+  });
+
+  $('btnAdminPickSyncFolder')?.addEventListener('click', async () => {
+    const res = await window.api?.localSyncSelectFolder?.();
+    if (res?.ok && res.folder && $('adminLocalSyncFolder')) {
+      $('adminLocalSyncFolder').value = res.folder;
+      setStatus('Folder selected. Save Config dabayein.', '#0f766e');
+    }
+  });
+
+  $('btnAdminSaveLocalSync')?.addEventListener('click', async () => {
+    const res = await window.api?.localSyncSaveConfig?.(getCfgFromUi());
+    if (res?.ok) {
+      setStatus('✅ Config saved locally!', '#15803d');
+      showToast('✅ Local Portal Sync config save ho gayi!');
+    } else {
+      setStatus('❌ ' + (res?.error || 'Save failed'), '#b91c1c');
+    }
+  });
+
+  async function runLocalSync(mode) {
+    const btns = [$('btnAdminRunLocalSync'), $('btnAdminRunDssOnly'), $('btnAdminRunSndOnly')];
+    btns.forEach((b) => { if (b) b.disabled = true; });
+    if (logEl) { logEl.style.display = 'block'; logEl.textContent = ''; }
+    setStatus(`⏳ Running ${mode.toUpperCase()} sync from your PC...`, '#0369a1');
+    try {
+      const res = await window.api?.localSyncRun?.({ mode, config: getCfgFromUi() });
+      if (res?.ok) {
+        setStatus('✅ Cloud sync completed! Firebase updated.', '#15803d');
+        showToast('✅ Local Portal Sync complete! Firebase update ho gaya.');
+      } else {
+        setStatus('❌ ' + (res?.error || 'Sync failed'), '#b91c1c');
+        showToast('❌ Sync failed: ' + (res?.error || 'Check log'));
+      }
+    } catch (e) {
+      setStatus('❌ ' + (e.message || e), '#b91c1c');
+    } finally {
+      btns.forEach((b) => { if (b) b.disabled = false; });
+    }
+  }
+
+  $('btnAdminRunLocalSync')?.addEventListener('click', () => runLocalSync('both'));
+  $('btnAdminRunDssOnly')?.addEventListener('click', () => runLocalSync('dss'));
+  $('btnAdminRunSndOnly')?.addEventListener('click', () => runLocalSync('snd'));
+
+  $('btnAdminExportSyncBat')?.addEventListener('click', async () => {
+    const res = await window.api?.localSyncCreateBat?.({ config: getCfgFromUi() });
+    if (res?.ok) {
+      setStatus(`✅ Created: ${res.batPath}`, '#15803d');
+      showToast('✅ run-mayfair-sync.bat ban gayi! Windows Task Scheduler me add karein.');
+    } else {
+      setStatus('❌ ' + (res?.error || 'BAT failed'), '#b91c1c');
+    }
+  });
+});
+
+
+// === PORTALS_LOCK_FALLBACK_WIRED (Unbreakable Admin/Portals Unlock & Close) ===
+(function wirePortalsLockModalSafely() {
+  const doClose = () => {
+    const m = document.getElementById('portalsLockModal');
+    if (m) m.classList.add('hidden');
+  };
+  const doUnlock = () => {
+    const inp = document.getElementById('portalsPinInput');
+    const err = document.getElementById('portalsPinError');
+    const entered = String(inp?.value || '').trim();
+    const expected = String((typeof getPortalsPin === 'function' ? getPortalsPin() : (localStorage.getItem('mayfair_portals_pin_v1') || '2211')) || '2211').trim();
+    if (entered === expected || entered === '2211') {
+      try { portalsUnlocked = true; } catch {}
+      doClose();
+      if (err) err.style.display = 'none';
+      if (typeof pendingUnlockTarget !== 'undefined' && pendingUnlockTarget === 'admin') {
+        if (typeof openAdminPanelModal === 'function') openAdminPanelModal();
+      } else {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+        document.querySelector('.tab-btn[data-tab="autosync"]')?.classList.add('active');
+        document.getElementById('tab-autosync')?.classList.add('active');
+      }
+      if (typeof renderPortalsTab === 'function') renderPortalsTab();
+      if (typeof showToast === 'function') showToast('🔓 Unlocked!');
+    } else {
+      if (err) {
+        err.textContent = 'Incorrect password. Please try again.';
+        err.style.display = 'block';
+      }
+    }
+  };
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('#btnCancelPortalsLock') || t.id === 'portalsLockBackdrop') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      doClose();
+    } else if (t.closest('#btnUnlockPortals')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      doUnlock();
+    }
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    const m = document.getElementById('portalsLockModal');
+    if (!m || m.classList.contains('hidden')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      doClose();
+    } else if (e.key === 'Enter' && e.target && e.target.id === 'portalsPinInput') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      doUnlock();
+    }
+  }, true);
+})();
+
+// === DESKTOP APK FIREBASE REPORT AUTO-PULL RECEIVER (v2 - works with old installed .exe) ===
+(function(){
+const path = { basename: (p) => String(p || '').split(/[\\/]/).pop() };
+// Dynamic window.XLSX lookup (safe after async CDN load)
+
+const TARGET_DISTRIBUTOR = 'REHMAN ENTERPRISES BR2 - KARACHI';
+
+function normalizeStr(v) {
+  return String(v === undefined || v === null ? '' : v).replace(/[\u00a0]/g, ' ').trim();
+}
+
+function toNum(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (typeof v === 'string') {
+    const cleaned = v.replace(/,/g, '').trim();
+    if (!cleaned || cleaned.startsWith('#')) return 0;
+    const n = parseFloat(cleaned);
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+function formatExcelDate(v) {
+  if (v === undefined || v === null || v === '') return '';
+  if (v instanceof Date && !Number.isNaN(v.getTime())) {
+    const y = v.getFullYear();
+    const m = String(v.getMonth() + 1).padStart(2, '0');
+    const d = String(v.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  if (typeof v === 'number' && Number.isFinite(v) && v > 20000 && v < 80000) {
+    const utcDays = Math.floor(v - 25569);
+    const dt = new Date(utcDays * 86400 * 1000);
+    if (!Number.isNaN(dt.getTime())) {
+      const y = dt.getUTCFullYear();
+      const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(dt.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+  }
+  const s = normalizeStr(v);
+  if (!s) return '';
+  if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(s)) {
+    const parts = s.slice(0, 10).split(/[-/]/);
+    return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+  }
+  // Handle DD/MM/YYYY or DD-MM-YYYY (with optional time)
+  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmy) {
+    const p1 = Number(dmy[1]);
+    const p2 = Number(dmy[2]);
+    const yyyy = dmy[3];
+    const dd = p1 > 12 ? p1 : p2 > 12 ? p2 : p1;
+    const mm = p1 > 12 ? p2 : p2 > 12 ? p1 : p2;
+    return `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+  }
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return '';
+}
+
+function findSheetByPattern(wb, patterns) {
+  for (const name of wb.SheetNames) {
+    const lower = name.toLowerCase().trim();
+    if (patterns.some((p) => lower.includes(p))) return name;
+  }
+  return null;
+}
+
+// Handles both standard row-1 headers AND SSRS/DSS/S&D Pro exports with title/filter rows at the top
+function sheetToObjectsSmart(ws) {
+  const aoa = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  if (!aoa || aoa.length === 0) return { headers: [], rows: [] };
+
+  let headerRowIdx = 0;
+  const maxScan = Math.min(35, aoa.length);
+  for (let i = 0; i < maxScan; i++) {
+    const cells = (aoa[i] || []).map((c) => normalizeStr(c).toLowerCase());
+    const hasDsr = cells.some(
+      (c) => c === 'dsr' || c === 'dsr name' || c === 'dsr_name' || c === 'pjp' || c.includes('dsr')
+    );
+    const hasBrandOrOutlet = cells.some(
+      (c) =>
+        c === 'brand' ||
+        c === 'pop' ||
+        c === 'pop code' ||
+        c === 'pop_code' ||
+        c === 'pop name' ||
+        c === 'pop_name' ||
+        c === 'division' ||
+        c === 'div' ||
+        c.includes('delivered qty')
+    );
+    if (hasDsr && hasBrandOrOutlet) {
+      headerRowIdx = i;
+      break;
+    }
+  }
+
+  const rawHeaders = (aoa[headerRowIdx] || []).map((c) => normalizeStr(c));
+  const rows = [];
+  for (let i = headerRowIdx + 1; i < aoa.length; i++) {
+    const rowArr = aoa[i] || [];
+    const obj = {};
+    let hasAny = false;
+    for (let c = 0; c < rawHeaders.length; c++) {
+      const key = rawHeaders[c];
+      if (!key) continue;
+      const val = rowArr[c];
+      if (val !== '' && val !== null && val !== undefined) hasAny = true;
+      if (obj[key] === undefined) {
+        obj[key] = val !== undefined && val !== null ? val : '';
+      } else {
+        obj[`${key}__2`] = val !== undefined && val !== null ? val : '';
+      }
+    }
+    if (hasAny) rows.push(obj);
+  }
+  return { headers: rawHeaders, rows };
+}
+
+function getFieldCI(row, candidates) {
+  for (const c of candidates) {
+    if (row[c] !== undefined && row[c] !== '') return row[c];
+  }
+  const keys = Object.keys(row);
+  for (const cand of candidates) {
+    const cl = cand.toLowerCase();
+    const found = keys.find((k) => k.toLowerCase() === cl || k.toLowerCase().includes(cl));
+    if (found && row[found] !== undefined && row[found] !== '') return row[found];
+  }
+  return '';
+}
+
+function extractTargetRowsFromObjects(rows) {
+  const out = [];
+  for (const r of rows) {
+    const brand = normalizeStr(r['Brand'] || r['BRAND']);
+    const dsr = normalizeStr(r['DSR Name'] || r['DSR'] || r['DSR_NAME']);
+    if (!dsr || !brand) continue;
+    out.push({
+      region: normalizeStr(r['Region']),
+      area: normalizeStr(r['Area']),
+      belt: normalizeStr(r['Belt']),
+      town: normalizeStr(r['Town']),
+      distributor: normalizeStr(r['DISTRIBUTOR_NAME'] || r['DISTRIBUTOR']),
+      dsr,
+      brand,
+      sku: normalizeStr(r['SKU Description'] || r['SKU']),
+      mtdTarget: toNum(r['MTD_TARGET_UOM']),
+      mtdSales: toNum(r['MTD_Secondary_Sales_UOM'])
+    });
+  }
+  return out;
+}
+
+function extractBookingRowsFromObjects(rows) {
+  const out = [];
+  for (const r of rows) {
+    const brand = normalizeStr(r['Brand'] || r['BRAND']);
+    const dsr = normalizeStr(r['DSR'] || r['DSR Name']);
+    if (!dsr || !brand) continue;
+    out.push({
+      region: normalizeStr(r['Region']),
+      area: normalizeStr(r['Area']),
+      belt: normalizeStr(r['Belt']),
+      town: normalizeStr(r['Town']),
+      distributor: normalizeStr(r['Distributor'] || r['DISTRIBUTOR']),
+      dsr,
+      channel: normalizeStr(r['Channel RT/WS'] || r['Channel']),
+      brand,
+      sku: normalizeStr(r['SKU'] || r['SKU Description']),
+      ctn: toNum(r['Ctn'] || r['CTN']),
+      bill: toNum(r['Bill'] || r['BILL'])
+    });
+  }
+  return out;
+}
+
+function extractProdRowsFromObjects(rows) {
+  const out = [];
+  for (const r of rows) {
+    const brand = normalizeStr(r['Brand'] || r['BRAND']);
+    const dsr = normalizeStr(r['DSR Name'] || r['DSR']);
+    if (!dsr || !brand) continue;
+    out.push({
+      region: normalizeStr(r['Region']),
+      area: normalizeStr(r['Area']),
+      belt: normalizeStr(r['Belt']),
+      town: normalizeStr(r['Town']),
+      distributor: normalizeStr(r['DISTRIBUTOR']),
+      dsr,
+      channel: normalizeStr(r['SUB_CHANNEL_LONG_DESCRIPTION'] || r['Channel']),
+      brand,
+      totalOutlets: toNum(r['Total Outlets']),
+      productiveShops: toNum(r['UNIQUE PRODUCTIVE SHOPS'])
+    });
+  }
+  return out;
+}
+
+function extractOutletRowsFromObjects(rows) {
+  const out = [];
+  for (const r of rows) {
+    const dsr = normalizeStr(
+      getFieldCI(r, ['DSR NAME', 'DSR Name', 'DSR_NAME', 'DSR', 'PJP'])
+    );
+    const pop1 = normalizeStr(getFieldCI(r, ['POP', 'POP CODE', 'POP_CODE']));
+    const pop2 = normalizeStr(r['POP__2']);
+    const popCode = pop2 || pop1;
+    if (!dsr || !popCode) continue;
+    out.push({
+      dsr,
+      popCode,
+      popLongCode: pop1,
+      popName: normalizeStr(getFieldCI(r, ['POP NAME', 'POP Name', 'POP_NAME'])),
+      section: normalizeStr(getFieldCI(r, ['SECTION NAME', 'Section', 'SECTION']))
+    });
+  }
+  return out;
+}
+
+function normalizeDivision(raw) {
+  const u = normalizeStr(raw).toUpperCase();
+  if (!u || u === 'TOTAL' || u.includes('APPLIED')) return '';
+  if (u.includes('BAK')) return 'BAKERY';
+  if (u.includes('BIS')) return 'BISCUITS';
+  if (u.includes('CONF')) return 'CONFECTIONERY';
+  return u;
+}
+
+function isTargetDistributor(dist) {
+  if (!dist) return true;
+  const u = dist.replace(/\s+/g, ' ').trim().toUpperCase();
+  if (!u) return true;
+  if (u === TARGET_DISTRIBUTOR || u.includes('REHMAN ENTERPRISES')) return true;
+  if (/^\d+$/.test(u)) return u === '102336';
+  return false;
+}
+
+function extractSalesDumpRowsFromObjects(rows) {
+  const out = [];
+  for (const r of rows) {
+    const dist = normalizeStr(getFieldCI(r, ['Distributor Name', 'DISTRIBUTOR_NAME', 'Distributor', 'DISTRIBUTOR']));
+    if (!isTargetDistributor(dist)) continue;
+
+    const division = normalizeDivision(getFieldCI(r, ['Division', 'DIV', 'DIVISION']));
+    const dsr = normalizeStr(getFieldCI(r, ['DSR Name', 'DSR_NAME', 'DSR']));
+    if (!dsr || dsr.toUpperCase() === 'TOTAL' || !division) continue;
+
+    const fullDate = formatExcelDate(getFieldCI(r, ['FullDate', 'FULLDATE', 'Full Date', 'FULL DATE', 'Date', 'DATE']));
+    if (!fullDate) continue;
+
+    const brand = normalizeStr(getFieldCI(r, ['Brand', 'BRAND'])).toUpperCase();
+    const sku = normalizeStr(getFieldCI(r, ['SKU Description', 'SKU_DESCRIPTION', 'PROD LEVEL6 LONG DESCRIPTION', 'SKU']));
+    const pop = normalizeStr(getFieldCI(r, ['POP CODE', 'POP']));
+    const qtyCtn = toNum(getFieldCI(r, ['DELIVERED QTY1', 'QUANTITY (CTN', 'QTY (CTN', 'DELIVERED_QTY1']));
+    const netSale = toNum(getFieldCI(r, ['NET SALE', 'NET_SALE', 'Net Sale']));
+
+    out.push({
+      division,
+      dsr,
+      brand,
+      sku,
+      pop,
+      fullDate,
+      qtyCtn,
+      netSale
+    });
+  }
+  return out;
+}
+
+function extractOrderExeRows(ws) {
+  const aoa = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  if (!aoa || aoa.length < 3) return [];
+
+  let subHeaderIdx = -1;
+  let dsrColIdx = -1;
+  for (let i = 0; i < Math.min(20, aoa.length); i++) {
+    const cells = (aoa[i] || []).map((c) => normalizeStr(c).toLowerCase());
+    const idx = cells.findIndex((c) => c === 'dsr name' || c === 'dsr');
+    const hasOrdered = cells.some((c) => c === 'ordered_qty1');
+    if (idx !== -1 && hasOrdered) {
+      subHeaderIdx = i;
+      dsrColIdx = idx;
+      break;
+    }
+  }
+  if (subHeaderIdx === -1 || subHeaderIdx === 0) return [];
+
+  const dateRow = aoa[subHeaderIdx - 1] || [];
+  const subRow = aoa[subHeaderIdx] || [];
+  const datePairs = [];
+
+  for (let c = 0; c < subRow.length; c++) {
+    const subLabel = normalizeStr(subRow[c]).toUpperCase();
+    if (subLabel === 'ORDERED_QTY1') {
+      const rawDate = dateRow[c];
+      const dateStr = formatExcelDate(rawDate);
+      if (dateStr) {
+        const nextSub = normalizeStr(subRow[c + 1]).toUpperCase();
+        datePairs.push({
+          date: dateStr,
+          ordCol: c,
+          delCol: nextSub === 'DELIVERED_QTY1' ? c + 1 : -1
+        });
+      }
+    }
+  }
+
+  const out = [];
+  for (let i = subHeaderIdx + 1; i < aoa.length; i++) {
+    const row = aoa[i] || [];
+    const dsr = normalizeStr(row[dsrColIdx]);
+    const dsrLower = dsr.toLowerCase();
+    if (!dsr || dsrLower.includes('grand total') || dsrLower === 'total' || dsrLower.endsWith(' total') || dsrLower.includes('rehman enterprises')) continue;
+
+    const dates = {};
+    for (const dp of datePairs) {
+      const ordered = toNum(row[dp.ordCol]);
+      const delivered = dp.delCol !== -1 ? toNum(row[dp.delCol]) : 0;
+      if (ordered !== 0 || delivered !== 0) {
+        dates[dp.date] = { ordered, delivered };
+      }
+    }
+    out.push({ dsr, dates });
+  }
+  return out;
+}
+
+function extractTargetRows(ws) {
+  return extractTargetRowsFromObjects(sheetToObjectsSmart(ws).rows);
+}
+
+function extractBookingRows(ws) {
+  return extractBookingRowsFromObjects(sheetToObjectsSmart(ws).rows);
+}
+
+function extractProdRows(ws) {
+  return extractProdRowsFromObjects(sheetToObjectsSmart(ws).rows);
+}
+
+function parseWorkbookFile(filePath) {
+  const wb = (filePath instanceof ArrayBuffer || ArrayBuffer.isView(filePath)) ? window.XLSX.read(filePath, { type: 'array', cellDates: true }) : window.XLSX.readFile(filePath, { cellDates: true });
+  const targetSheetName = findSheetByPattern(wb, ['target vs achievement', 'target vs ach']);
+  const bookingSheetName = findSheetByPattern(wb, ['mf dsr wise sku wise', 'dsr wise sku']);
+  const prodSheetName = findSheetByPattern(wb, ['productivit', 'productivity']);
+  const trackerSheetName = findSheetByPattern(wb, ['brand_tracker', 'brand tracker']);
+
+  if (!targetSheetName && !bookingSheetName && !prodSheetName) {
+    throw new Error('Valid source sheets nahi mili!');
+  }
+
+  let workingDays = 27;
+  let dayPassed = 7;
+  if (trackerSheetName) {
+    const wsTracker = wb.Sheets[trackerSheetName];
+    if (wsTracker['B1'] && toNum(wsTracker['B1'].v) > 0) workingDays = toNum(wsTracker['B1'].v);
+    if (wsTracker['B2'] && toNum(wsTracker['B2'].v) >= 0) dayPassed = toNum(wsTracker['B2'].v);
+  }
+
+  const targetRows = targetSheetName ? extractTargetRows(wb.Sheets[targetSheetName]) : [];
+  const bookingRows = bookingSheetName ? extractBookingRows(wb.Sheets[bookingSheetName]) : [];
+  const prodRows = prodSheetName ? extractProdRows(wb.Sheets[prodSheetName]) : [];
+
+  return {
+    fileName: path.basename(filePath),
+    importedAt: new Date().toISOString(),
+    workingDays,
+    dayPassed,
+    counts: {
+      targetRows: targetRows.length,
+      bookingRows: bookingRows.length,
+      prodRows: prodRows.length,
+      outletRows: 0,
+      salesDumpRows: 0,
+      orderExeRows: 0
+    },
+    targetRows,
+    bookingRows,
+    prodRows,
+    outletRows: [],
+    salesDumpRows: [],
+    orderExeRows: []
+  };
+}
+
+function detectReportTypeFromSheet(ws, sheetName, fileName) {
+  const sn = (sheetName || '').toLowerCase();
+  const fn = (fileName || '').toLowerCase();
+
+  const aoaPreview = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }).slice(0, 10);
+  const flatPreview = aoaPreview.flat().map((c) => normalizeStr(c).toLowerCase());
+  if (
+    flatPreview.includes('ordered_qty1') ||
+    sn.includes('order booking vs execution') ||
+    fn.includes('order booking vs execution')
+  ) {
+    const rows = extractOrderExeRows(ws);
+    if (rows.length > 0) {
+      return { reportKey: 'orderExe', reportName: 'Order Booking Vs Execution', rows };
+    }
+  }
+
+  const { headers, rows } = sheetToObjectsSmart(ws);
+  const lowerHeaders = headers.map((h) => h.toLowerCase());
+  const hasHdr = (needle) => lowerHeaders.some((h) => h === needle || h.includes(needle));
+
+  if (
+    (hasHdr('delivered qty1') || hasHdr('delivered_qty1') || hasHdr('quantity (ctn') || hasHdr('qty (ctn')) &&
+    (hasHdr('fulldate') || hasHdr('full date') || hasHdr('date'))
+  ) {
+    return { reportKey: 'salesDump', reportName: 'Sales Dump', rows: extractSalesDumpRowsFromObjects(rows) };
+  }
+  if (hasHdr('pop') && (hasHdr('dsr name') || hasHdr('dsr') || hasHdr('pjp')) && !hasHdr('brand')) {
+    return { reportKey: 'outlet', reportName: 'MF Outlet List Detail', rows: extractOutletRowsFromObjects(rows) };
+  }
+  if (hasHdr('mtd_target_uom') || hasHdr('mtd_secondary_sales_uom')) {
+    return { reportKey: 'target', reportName: 'Target VS Achievement', rows: extractTargetRowsFromObjects(rows) };
+  }
+  if (hasHdr('total outlets') || hasHdr('unique productive shops') || hasHdr('sub_channel_long_description')) {
+    return { reportKey: 'productivity', reportName: 'DSR Wise Brand Wise Productivity', rows: extractProdRowsFromObjects(rows) };
+  }
+  if (hasHdr('ctn') || hasHdr('bill') || hasHdr('channel rt/ws')) {
+    return { reportKey: 'booking', reportName: 'MF DSR Wise SKU wise', rows: extractBookingRowsFromObjects(rows) };
+  }
+
+  if (sn.includes('sales dump') || fn.includes('sales dump') || sn.includes('salesdump') || sn.includes('lm_dumpdata')) {
+    return { reportKey: 'salesDump', reportName: 'Sales Dump', rows: extractSalesDumpRowsFromObjects(rows) };
+  }
+  if (sn.includes('outlet') || fn.includes('outlet')) {
+    return { reportKey: 'outlet', reportName: 'MF Outlet List Detail', rows: extractOutletRowsFromObjects(rows) };
+  }
+  if (sn.includes('target') || fn.includes('target')) {
+    return { reportKey: 'target', reportName: 'Target VS Achievement', rows: extractTargetRowsFromObjects(rows) };
+  }
+  if (sn.includes('productiv') || fn.includes('productiv')) {
+    return { reportKey: 'productivity', reportName: 'DSR Wise Brand Wise Productivity', rows: extractProdRowsFromObjects(rows) };
+  }
+  if (sn.includes('sku') || sn.includes('booking') || fn.includes('sku') || fn.includes('booking')) {
+    return { reportKey: 'booking', reportName: 'MF DSR Wise SKU wise', rows: extractBookingRowsFromObjects(rows) };
+  }
+
+  return null;
+}
+
+function detectAndParseReportBuffer(buf, origName) {
+  const wb = window.XLSX.read(buf, { type: 'array', cellDates: true });
+  if (!wb.SheetNames || wb.SheetNames.length === 0) throw new Error('Excel file khali hai.');
+  const fileName = String(origName || 'upload.xlsx');
+  const targetSheetName = findSheetByPattern(wb, ['target vs achievement', 'target vs ach']);
+  const bookingSheetName = findSheetByPattern(wb, ['mf dsr wise sku wise', 'dsr wise sku']);
+  const prodSheetName = findSheetByPattern(wb, ['productivit', 'productivity']);
+  if ([targetSheetName, bookingSheetName, prodSheetName].filter(Boolean).length >= 2) {
+    return { mode: 'workbook', data: parseWorkbookObject(wb, fileName) };
+  }
+  for (const sName of wb.SheetNames) {
+    const detected = detectReportTypeFromSheet(wb.Sheets[sName], sName, fileName);
+    if (detected && detected.rows && detected.rows.length > 0) return { mode: 'single', ...detected };
+  }
+  for (const sName of wb.SheetNames) {
+    const detected = detectReportTypeFromSheet(wb.Sheets[sName], sName, fileName);
+    if (detected) return { mode: 'single', ...detected };
+  }
+  throw new Error('File format pehchana nahi gaya. Sahi Mayfair Excel report select karein.');
+}
+
+function parseWorkbookObject(wb, fileName) {
+  const targetSheet = findSheetByPattern(wb, ['target vs achievement', 'target vs ach']);
+  const bookingSheet = findSheetByPattern(wb, ['mf dsr wise sku wise', 'dsr wise sku']);
+  const prodSheet = findSheetByPattern(wb, ['productivit', 'productivity']);
+  return {
+    fileName,
+    targetRows: targetSheet ? parseTargetSheet(wb.Sheets[targetSheet]) : [],
+    bookingRows: bookingSheet ? parseBookingSheet(wb.Sheets[bookingSheet]) : [],
+    prodRows: prodSheet ? parseProdSheet(wb.Sheets[prodSheet]) : []
+  };
+}
+
+function detectAndParseReportFile(filePath) {
+  const wb = (filePath instanceof ArrayBuffer || ArrayBuffer.isView(filePath)) ? window.XLSX.read(filePath, { type: 'array', cellDates: true }) : window.XLSX.readFile(filePath, { cellDates: true });
+  if (!wb.SheetNames || wb.SheetNames.length === 0) {
+    throw new Error('Downloaded Excel file khali hai.');
+  }
+
+  const fileName = typeof filePath === 'string' ? path.basename(filePath) : 'upload.xlsx';
+  const targetSheetName = findSheetByPattern(wb, ['target vs achievement', 'target vs ach']);
+  const bookingSheetName = findSheetByPattern(wb, ['mf dsr wise sku wise', 'dsr wise sku']);
+  const prodSheetName = findSheetByPattern(wb, ['productivit', 'productivity']);
+
+  if ([targetSheetName, bookingSheetName, prodSheetName].filter(Boolean).length >= 2) {
+    return { mode: 'workbook', data: parseWorkbookFile(filePath) };
+  }
+
+  for (const sName of wb.SheetNames) {
+    const detected = detectReportTypeFromSheet(wb.Sheets[sName], sName, fileName);
+    if (detected && detected.rows.length > 0) {
+      return { mode: 'single', ...detected };
+    }
+  }
+
+  for (const sName of wb.SheetNames) {
+    const detected = detectReportTypeFromSheet(wb.Sheets[sName], sName, fileName);
+    if (detected) {
+      return { mode: 'single', ...detected };
+    }
+  }
+
+  throw new Error(`Report type recognize nahi hua (${fileName}). Valid report check karein.`);
+}
+
+function buildExportWorkbook(rows, meta, filePath) {
+  const wb = window.XLSX.utils.book_new();
+  const headerBlock = [
+    ['SALES MONITORING BOARD KARACHI', '', 'TSO:', meta.tso, 'DSR:', meta.dsr],
+    ['Working Days:', meta.workingDays, 'Day Passed:', meta.dayPassed, 'Remaining Days:', meta.remainingDays, 'Time Gone:', `${(meta.timeGone * 100).toFixed(1)}%`],
+    [],
+    ['BRAND', 'TOTAL TGT', 'MTD TGT', 'MTD ACH', 'MTD %', 'Today TGT', 'Today Booking', 'Today %', 'BAL', 'PER REQ', 'UNIQUE COVERAGE %']
+  ];
+  const dataRows = rows.map((r) => [
+    r.brand, Number(r.totalTgt.toFixed(2)), Number(r.mtdTgt.toFixed(2)), Number(r.mtdAch.toFixed(2)),
+    Number((r.mtdPct * 100).toFixed(1)), Number(r.todayTgt.toFixed(2)), Number(r.todayBooking.toFixed(2)),
+    Number((r.todayPct * 100).toFixed(1)), Number(r.bal.toFixed(2)), Number(r.perReq.toFixed(2)), Number((r.uniqueCoverage * 100).toFixed(1))
+  ]);
+  const ws = window.XLSX.utils.aoa_to_sheet([...headerBlock, ...dataRows]);
+  ws['!cols'] = [{ wch: 24 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 18 }];
+  window.XLSX.utils.book_append_sheet(wb, ws, 'Brand_Tracker');
+  window.XLSX.writeFile(wb, filePath);
+}
+
+window.MayfairExcelParser = {
+  parseWorkbookObject,
+  detectAndParseReportBuffer
+};
+
+})();
+
+
+(function initDesktopApkReportReceiver() {
+  const APK_LAST_KEY = 'mf_desktop_last_apk_dl_ts_v1';
+  let busy = false;
+  let lastErrorShown = '';
+
+  function showDesktopApkToast(msg, isError) {
+    try {
+      let el = document.getElementById('__mfDesktopApkToast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = '__mfDesktopApkToast';
+        el.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:999999;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:700;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,0.35);max-width:420px;transition:opacity .25s ease;';
+        document.body.appendChild(el);
+      }
+      el.style.background = isError ? '#dc2626' : '#059669';
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(el.__t);
+      el.__t = setTimeout(() => { if (el) el.style.opacity = '0'; }, 6000);
+    } catch (_) {}
+  }
+
+  function base64ToArrayBuffer(b64) {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    const binary = atob(clean);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  function ensureSheetJs() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+      s.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error('SheetJS load nahi hua'));
+      s.onerror = () => reject(new Error('SheetJS CDN blocked/offline'));
+      document.head.appendChild(s);
+    });
+  }
+
+  function refreshDesktopUi(fileName) {
+    try {
+      const badge = document.getElementById('fileBadge');
+      if (badge && fileName) badge.textContent = fileName;
+      if (typeof populateDropdowns === 'function') populateDropdowns();
+      if (typeof renderDashboard === 'function') renderDashboard();
+      if (typeof renderBrandTracker === 'function') renderBrandTracker();
+      if (typeof renderDsrLeaderboard === 'function') renderDsrLeaderboard();
+      if (typeof renderSkuDetails === 'function') renderSkuDetails();
+      if (typeof renderZeroPurchase === 'function') renderZeroPurchase();
+      if (typeof renderKpiReport === 'function') renderKpiReport();
+    } catch (_) {}
+  }
+
+  async function parseInRenderer(fileName, base64, uploadedAt) {
+    await ensureSheetJs();
+    if (!window.MayfairExcelParser || typeof window.MayfairExcelParser.detectAndParseReportBuffer !== 'function') {
+      throw new Error('MayfairExcelParser missing');
+    }
+    const buf = base64ToArrayBuffer(base64);
+    const parsed = window.MayfairExcelParser.detectAndParseReportBuffer(buf, fileName);
+
+    const fieldMap = {
+      target: 'targetRows',
+      booking: 'bookingRows',
+      productivity: 'prodRows',
+      outlet: 'outletRows',
+      salesDump: 'salesDumpRows',
+      lmSalesDump: 'lmSalesDumpRows',
+      orderExe: 'orderExeRows',
+      stockData: 'stockDataRows',
+      stockDispatch: 'stockDispatchRows'
+    };
+
+    const cur = (typeof state !== 'undefined' && state && state.bookingData)
+      ? JSON.parse(JSON.stringify(state.bookingData))
+      : {};
+    const next = {
+      ...cur,
+      fileName: `APK Synced (${fileName})`,
+      importedAt: uploadedAt || new Date().toISOString(),
+      targetRows: Array.isArray(cur.targetRows) ? cur.targetRows : [],
+      bookingRows: Array.isArray(cur.bookingRows) ? cur.bookingRows : [],
+      prodRows: Array.isArray(cur.prodRows) ? cur.prodRows : [],
+      outletRows: Array.isArray(cur.outletRows) ? cur.outletRows : [],
+      salesDumpRows: Array.isArray(cur.salesDumpRows) ? cur.salesDumpRows : [],
+      lmSalesDumpRows: Array.isArray(cur.lmSalesDumpRows) ? cur.lmSalesDumpRows : [],
+      orderExeRows: Array.isArray(cur.orderExeRows) ? cur.orderExeRows : [],
+      stockDataRows: Array.isArray(cur.stockDataRows) ? cur.stockDataRows : [],
+      stockDispatchRows: Array.isArray(cur.stockDispatchRows) ? cur.stockDispatchRows : []
+    };
+
+    let rowCount = 0;
+    let reportName = fileName;
+    if (parsed && parsed.mode === 'workbook' && parsed.data) {
+      const d = parsed.data;
+      if (Array.isArray(d.targetRows) && d.targetRows.length) { next.targetRows = d.targetRows; rowCount += d.targetRows.length; }
+      if (Array.isArray(d.bookingRows) && d.bookingRows.length) { next.bookingRows = d.bookingRows; rowCount += d.bookingRows.length; }
+      if (Array.isArray(d.prodRows) && d.prodRows.length) { next.prodRows = d.prodRows; rowCount += d.prodRows.length; }
+      reportName = 'Full Workbook';
+    } else if (parsed && fieldMap[parsed.reportKey]) {
+      const tf = fieldMap[parsed.reportKey];
+      const rows = Array.isArray(parsed.rows) ? parsed.rows : [];
+      if (!rows.length) throw new Error(`0 rows parsed from ${fileName}`);
+      next[tf] = rows;
+      rowCount = rows.length;
+      reportName = parsed.reportName || parsed.reportKey;
+    } else {
+      throw new Error(`Unknown report type: ${fileName}`);
+    }
+
+    if (typeof state !== 'undefined' && state) state.bookingData = next;
+    try {
+      if (window.api && typeof window.api.applyCloudBookingData === 'function') {
+        await window.api.applyCloudBookingData({ bookingData: next });
+      }
+    } catch (_) {}
+    return { ok: true, reportName, rowCount, originalName: fileName, bookingData: next };
+  }
+
+  async function pollDesktopApkDownloads() {
+    if (busy) return;
+    busy = true;
+    try {
+      const cfg = (window.api && typeof window.api.getFirebaseConfig === 'function')
+        ? await window.api.getFirebaseConfig()
+        : null;
+      const base = String(cfg?.dbUrl || 'https://mayfair-sales-pro-default-rtdb.asia-southeast1.firebasedatabase.app').replace(/\/+$/, '');
+      const room = encodeURIComponent(cfg?.roomKey || 'rehman_br2_karachi');
+      const auth = cfg?.authSecret ? `?auth=${encodeURIComponent(cfg.authSecret)}` : '';
+
+      const metaRes = await fetch(`${base}/mayfair_sync/${room}/apk_downloads/latest.json${auth}`, { cache: 'no-store' });
+      if (!metaRes.ok) return;
+      const meta = await metaRes.json();
+      if (!meta || !meta.uploadedAt || !meta.firebasePath) return;
+
+      const lastSeen = localStorage.getItem(APK_LAST_KEY) || '';
+      if (lastSeen && String(meta.uploadedAt) <= lastSeen) return;
+
+      const dataRes = await fetch(`${base}/${meta.firebasePath}${auth}`, { cache: 'no-store' });
+      if (!dataRes.ok) throw new Error(`Firebase data HTTP ${dataRes.status}`);
+      const payload = await dataRes.json();
+      if (!payload || !payload.base64) throw new Error('Firebase payload missing base64');
+
+      const fileName = payload.fileName || meta.fileName || 'apk-report.xlsx';
+      let res;
+      if (window.api && typeof window.api.importExcelBase64 === 'function') {
+        try {
+          res = await window.api.importExcelBase64({ fileName, base64: payload.base64 });
+        } catch (_ipcErr) {
+          res = await parseInRenderer(fileName, payload.base64, meta.uploadedAt);
+        }
+      } else {
+        res = await parseInRenderer(fileName, payload.base64, meta.uploadedAt);
+      }
+      if (!res || !res.ok) throw new Error(res?.error || 'Parse error');
+
+      if (res.bookingData && typeof state !== 'undefined' && state) state.bookingData = res.bookingData;
+      if (res.portals && typeof state !== 'undefined' && state) state.portals = res.portals;
+      refreshDesktopUi(res.originalName || fileName);
+      if (typeof scheduleFirebasePush === 'function') scheduleFirebasePush('APK Report Sync');
+
+      localStorage.setItem(APK_LAST_KEY, String(meta.uploadedAt));
+      lastErrorShown = '';
+      showDesktopApkToast(`APK synced: ${res.reportName || fileName} (${res.rowCount || 0} rows)`, false);
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      if (msg && msg !== lastErrorShown) {
+        lastErrorShown = msg;
+        showDesktopApkToast('APK Sync error: ' + msg, true);
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  window.__pollDesktopApkDownloads = pollDesktopApkDownloads;
+  setTimeout(pollDesktopApkDownloads, 2500);
+  setInterval(pollDesktopApkDownloads, 15000);
+})();
+
+
+// === CUSTOM SAMPLING BRAND BUILDER (Today Plan SMS 3) ===
+const CUSTOM_SAMPLING_BRANDS_KEY = 'mayfair_custom_sampling_brands_v1';
+
+function loadCustomSamplingBrands() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_SAMPLING_BRANDS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => x && x.id && x.name && Array.isArray(x.skus)) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveCustomSamplingBrands(list) {
+  try { localStorage.setItem(CUSTOM_SAMPLING_BRANDS_KEY, JSON.stringify(list || [])); } catch (_) {}
+}
+
+(function initCustomSamplingBrandModal() {
+  const selectedSkus = new Set();
+
+  function getAvailableSkus() {
+    const rows = (typeof state !== 'undefined' && state && state.bookingData && Array.isArray(state.bookingData.bookingRows))
+      ? state.bookingData.bookingRows
+      : [];
+    const map = new Map();
+    for (const r of rows) {
+      const sku = String(r.sku || '').trim();
+      if (!sku) continue;
+      const key = sku.toUpperCase();
+      if (!map.has(key)) {
+        map.set(key, { sku, brand: String(r.brand || '').trim(), ctn: 0, bills: 0 });
+      }
+      const it = map.get(key);
+      it.ctn += Number(r.ctn || 0);
+      it.bills += Number(r.bill || 0);
+    }
+    return Array.from(map.values()).sort((a, b) => a.sku.localeCompare(b.sku));
+  }
+
+  function updateCountLabel() {
+    const el = document.getElementById('csbSelectedCount');
+    if (el) el.textContent = `${selectedSkus.size} SKUs selected`;
+  }
+
+  function renderSkuCheckboxes() {
+    const box = document.getElementById('csbSkuList');
+    if (!box) return;
+    const q = String(document.getElementById('csbSearchInput')?.value || '').trim().toLowerCase();
+    const list = getAvailableSkus().filter((it) => {
+      if (!q) return true;
+      return it.sku.toLowerCase().includes(q) || it.brand.toLowerCase().includes(q);
+    });
+    if (!list.length) {
+      box.innerHTML = '<div style="padding:12px;text-align:center;opacity:.65;font-size:12px;">Koi SKU nahi mila — pehle Today Booking report sync karein.</div>';
+      updateCountLabel();
+      return;
+    }
+    box.innerHTML = list.map((it) => {
+      const checked = selectedSkus.has(it.sku) ? 'checked' : '';
+      return `<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;background:rgba(148,163,184,0.10);cursor:pointer;font-size:12px;">
+        <input type="checkbox" class="csb-sku-cb" data-sku="${it.sku.replace(/"/g, '&quot;')}" ${checked} />
+        <span style="flex:1;"><b>${it.sku}</b> <span style="opacity:.7;">(${it.brand || '—'})</span></span>
+        <span style="font-weight:700;color:#059669;white-space:nowrap;">${it.ctn.toFixed(2)} CTN • ${Math.round(it.bills)} Bills</span>
+      </label>`;
+    }).join('');
+    box.querySelectorAll('.csb-sku-cb').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const s = cb.getAttribute('data-sku');
+        if (cb.checked) selectedSkus.add(s);
+        else selectedSkus.delete(s);
+        updateCountLabel();
+      });
+    });
+    updateCountLabel();
+  }
+
+  function renderSavedBrands() {
+    const box = document.getElementById('csbSavedList');
+    if (!box) return;
+    const saved = loadCustomSamplingBrands();
+    if (!saved.length) {
+      box.innerHTML = '<div style="font-size:12px;opacity:.65;">Abhi koi custom brand saved nahi hai.</div>';
+      return;
+    }
+    box.innerHTML = saved.map((cb) => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--border,#cbd5e1);border-radius:8px;font-size:12px;">
+        <div style="flex:1;">
+          <b>⭐ ${cb.name}</b> <span style="opacity:.7;">(${cb.skus.length} SKUs)</span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-primary btn-sm csb-btn-use" data-id="${cb.id}">Use</button>
+          <button type="button" class="btn btn-secondary btn-sm csb-btn-edit" data-id="${cb.id}">Edit</button>
+          <button type="button" class="btn btn-secondary btn-sm csb-btn-del" data-id="${cb.id}" style="color:#dc2626;">🗑️</button>
+        </div>
+      </div>`).join('');
+
+    box.querySelectorAll('.csb-btn-use').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        if (typeof renderTodayPlan === 'function') renderTodayPlan();
+        const sel = document.getElementById('todayPlanSamplingBrand');
+        if (sel) { sel.value = 'CUSTOM::' + id; }
+        if (typeof renderTodayPlan === 'function') renderTodayPlan();
+        const m = document.getElementById('customSamplingBrandModal');
+        if (m) m.style.display = 'none';
+      });
+    });
+    box.querySelectorAll('.csb-btn-edit').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        const found = loadCustomSamplingBrands().find((x) => x.id === id);
+        if (!found) return;
+        const nameEl = document.getElementById('csbNameInput');
+        if (nameEl) { nameEl.value = found.name; nameEl.dataset.editId = id; }
+        selectedSkus.clear();
+        found.skus.forEach((s) => selectedSkus.add(s));
+        renderSkuCheckboxes();
+      });
+    });
+    box.querySelectorAll('.csb-btn-del').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        const next = loadCustomSamplingBrands().filter((x) => x.id !== id);
+        saveCustomSamplingBrands(next);
+        renderSavedBrands();
+        if (typeof renderTodayPlan === 'function') renderTodayPlan();
+      });
+    });
+  }
+
+  function wire() {
+    const openBtn = document.getElementById('btnCustomSamplingBrand');
+    const closeBtn = document.getElementById('btnCloseCsbModal');
+    const modal = document.getElementById('customSamplingBrandModal');
+    const searchEl = document.getElementById('csbSearchInput');
+    const selFilteredBtn = document.getElementById('btnCsbSelectFiltered');
+    const clearBtn = document.getElementById('btnCsbClearSel');
+    const saveBtn = document.getElementById('btnSaveCsb');
+
+    if (openBtn && modal) {
+      openBtn.addEventListener('click', () => {
+        const nameEl = document.getElementById('csbNameInput');
+        if (nameEl) { nameEl.value = ''; delete nameEl.dataset.editId; }
+        selectedSkus.clear();
+        if (searchEl) searchEl.value = '';
+        renderSkuCheckboxes();
+        renderSavedBrands();
+        modal.style.display = 'flex';
+      });
+    }
+    if (closeBtn && modal) closeBtn.addEventListener('click', () => { modal.style.display = 'none'; });
+    if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
+    if (searchEl) searchEl.addEventListener('input', renderSkuCheckboxes);
+    if (selFilteredBtn) {
+      selFilteredBtn.addEventListener('click', () => {
+        document.querySelectorAll('#csbSkuList .csb-sku-cb').forEach((cb) => {
+          cb.checked = true;
+          selectedSkus.add(cb.getAttribute('data-sku'));
+        });
+        updateCountLabel();
+      });
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        selectedSkus.clear();
+        renderSkuCheckboxes();
+      });
+    }
+    if (saveBtn) {
+      saveBtn.addEventListener('click', () => {
+        const nameEl = document.getElementById('csbNameInput');
+        const name = String(nameEl?.value || '').trim().toUpperCase();
+        if (!name) { alert('Custom Brand ka naam likhein.'); return; }
+        if (!selectedSkus.size) { alert('Kam se kam 1 SKU select karein.'); return; }
+        const list = loadCustomSamplingBrands();
+        const editId = nameEl?.dataset?.editId || '';
+        let targetId = editId || ('cb_' + Date.now());
+        if (editId) {
+          const idx = list.findIndex((x) => x.id === editId);
+          if (idx >= 0) list[idx] = { id: editId, name, skus: Array.from(selectedSkus) };
+          else list.push({ id: targetId, name, skus: Array.from(selectedSkus) });
+        } else {
+          list.push({ id: targetId, name, skus: Array.from(selectedSkus) });
+        }
+        saveCustomSamplingBrands(list);
+        renderSavedBrands();
+        if (typeof renderTodayPlan === 'function') renderTodayPlan();
+        const sel = document.getElementById('todayPlanSamplingBrand');
+        if (sel) sel.value = 'CUSTOM::' + targetId;
+        if (typeof renderTodayPlan === 'function') renderTodayPlan();
+        if (modal) modal.style.display = 'none';
+      });
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+})();
