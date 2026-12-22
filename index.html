@@ -9,8 +9,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mayfair Sales Pro — Mobile</title>
-  <link rel="stylesheet" href="styles.css?v=37" />
-  <link rel="stylesheet" href="mobile.css?v=37" />
+  <link rel="stylesheet" href="styles.css?v=38" />
+  <link rel="stylesheet" href="mobile.css?v=38" />
 </head>
 <body>
   <div id="mobilePinOverlay" class="mobile-pin-overlay">
@@ -1895,14 +1895,14 @@
       btn.addEventListener('click', tryUnlock);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=37').catch(() => {}));
+        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=38').catch(() => {}));
       }
     })();
   </script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="excel-parser-web.js?v=37"></script>
-  <script src="web-api-shim.js?v=37"></script>
-  <script src="app.js?v=37"></script>
+  <script src="excel-parser-web.js?v=38"></script>
+  <script src="web-api-shim.js?v=38"></script>
+  <script src="app.js?v=38"></script>
   <!-- Add New SKU Modal (Price Structure) -->
   <div id="psAddSkuModal" class="modal hidden">
     <div class="modal-backdrop" id="psAddSkuBackdrop"></div>

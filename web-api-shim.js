@@ -48,6 +48,8 @@
       });
     } catch (_) {}
   }
+  window.__mfIdbGet = idbGet;
+  window.__mfIdbSet = idbSet;
 
   function lsGet(key, fallback) {
     try {
@@ -674,7 +676,7 @@
     const appState = (typeof state !== 'undefined' && state) ? state : (window.state || {});
     const cur = (appState.bookingData && typeof appState.bookingData === 'object')
       ? JSON.parse(JSON.stringify(appState.bookingData))
-      : await idbGet('bookingData') || {};
+      : (typeof window.__mfIdbGet === 'function' ? await window.__mfIdbGet('bookingData') : null) || {};
 
     const next = {
       ...cur,
@@ -716,7 +718,7 @@
 
     if (typeof state !== 'undefined' && state) state.bookingData = next;
     else if (window.state) window.state.bookingData = next;
-    await idbSet('bookingData', next);
+    if (typeof window.__mfIdbSet === 'function') await window.__mfIdbSet('bookingData', next);
 
     try {
       const badge = document.getElementById('fileBadge');
