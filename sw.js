@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mayfair-pro-pwa-v47';
+const CACHE_NAME = 'mayfair-pro-pwa-v48';
 const ASSETS = ['./', './index.html', './styles.css', './mobile.css', './excel-parser-web.js', './web-api-shim.js', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {
