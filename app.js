@@ -2211,13 +2211,25 @@ function renderKpiReport() {
 
   let cmRows = [];
   let activePeriodLabel = 'CM Sales Dump';
+  const getRangeTxt = (list) => {
+    let minD = '', maxD = '';
+    for (let i = 0; i < list.length; i++) {
+      const d = String(list[i]?.fullDate || '').slice(0, 10);
+      if (!d) continue;
+      if (!minD || d < minD) minD = d;
+      if (!maxD || d > maxD) maxD = d;
+    }
+    return minD && maxD ? `${minD} → ${maxD}` : '';
+  };
   if (isLm) {
     cmRows = lmPeriodRows;
     const firstDt = lmPeriodRows.find((r) => r.fullDate)?.fullDate?.slice(0, 7) || lmYm;
-    activePeriodLabel = `LM Sales Dump${firstDt ? ` (${firstDt})` : ''}`;
+    const rng = getRangeTxt(cmRows);
+    activePeriodLabel = `LM Sales Dump${firstDt ? ` (${firstDt}${rng ? ': ' + rng : ''})` : (rng ? ` (${rng})` : '')}`;
   } else {
     cmRows = cmPeriodRows;
-    activePeriodLabel = `CM Sales Dump${cmYm ? ` (${cmYm})` : ''}`;
+    const rng = getRangeTxt(cmRows);
+    activePeriodLabel = `CM Sales Dump${cmYm ? ` (${cmYm}${rng ? ': ' + rng : ''})` : (rng ? ` (${rng})` : '')}`;
   }
 
   if ($('kpiSubtitle')) {
@@ -2330,7 +2342,8 @@ function renderKpiReport() {
     const dt = (r.fullDate || '').slice(0, 10);
     const d = ensure(mapped);
     d.productiveSet.add(cleanCode);
-    const billKey = `${cleanCode}|${dt}`;
+    const invKey = String(r.invoiceNo || '').trim();
+    const billKey = invKey ? `INV|${invKey}` : `${cleanCode}|${dt}`;
     d.billSet.add(billKey);
     if (r.sku) d.skuLineSet.add(`${billKey}|${r.sku}`);
     d.rawLines += 1;
@@ -2347,7 +2360,8 @@ function renderKpiReport() {
     if (!isAllowedKpiDsr(mapped, r.dsr)) continue;
     const cleanCode = standardizePop(r.pop);
     const dt = (r.fullDate || '').slice(0, 10);
-    const billKey = `${cleanCode}|${dt}`;
+    const invKey = String(r.invoiceNo || '').trim();
+    const billKey = invKey ? `INV|${invKey}` : `${cleanCode}|${dt}`;
     const d = ensure(mapped);
     d.cmBillSet.add(billKey);
     if (r.sku) d.cmSkuLineSet.add(`${billKey}|${r.sku}`);
@@ -2364,7 +2378,8 @@ function renderKpiReport() {
     if (!isAllowedKpiDsr(mapped, r.dsr)) continue;
     const cleanCode = standardizePop(r.pop);
     const dt = (r.fullDate || '').slice(0, 10);
-    const billKey = `${cleanCode}|${dt}`;
+    const invKey = String(r.invoiceNo || '').trim();
+    const billKey = invKey ? `INV|${invKey}` : `${cleanCode}|${dt}`;
     const d = ensure(mapped);
     d.lmBillSet.add(billKey);
     if (r.sku) d.lmSkuLineSet.add(`${billKey}|${r.sku}`);
@@ -2449,8 +2464,8 @@ function renderKpiReport() {
   if ($('kpiRepProductivity')) $('kpiRepProductivity').textContent = `Productivity: ${fmtPct(totProductivity, 1)}`;
   if ($('kpiRepZero')) $('kpiRepZero').textContent = fmtInt(totZero);
   if ($('kpiRepMeta')) $('kpiRepMeta').textContent = `${activePeriodLabel}: ${matchedRowsCount.toLocaleString()} rows`;
-  if ($('kpiRepDropSize')) $('kpiRepDropSize').textContent = fmtInt(totDropSize);
-  if ($('kpiRepThroughput')) $('kpiRepThroughput').textContent = `Throughput: ${fmtInt(totThroughput)} | SKU/Bill CM: ${totCmSkuPerBill.toFixed(1)} | LM: ${totLmSkuPerBill.toFixed(1)}`;
+  if ($('kpiRepDropSize')) $('kpiRepDropSize').textContent = fmt(totDropSize, 2);
+  if ($('kpiRepThroughput')) $('kpiRepThroughput').textContent = `Throughput: ${fmt(totThroughput, 2)} | SKU/Bill CM: ${totCmSkuPerBill.toFixed(2)} | LM: ${totLmSkuPerBill.toFixed(2)}`;
 
   const tbody = $('kpiReportBody');
   const tfoot = $('kpiReportFoot');
@@ -2461,12 +2476,12 @@ function renderKpiReport() {
   }
 
   const cmVsLmBadge = (cmV, lmV) => {
-    const cmN = Number(cmV.toFixed(1));
-    const lmN = Number(lmV.toFixed(1));
+    const cmN = Number(cmV.toFixed(2));
+    const lmN = Number(lmV.toFixed(2));
     const style = cmN < lmN
       ? 'background:#fee2e2;color:#b91c1c;'
       : (cmN > lmN ? 'background:#dcfce7;color:#15803d;' : 'background:#fef3c7;color:#b45309;');
-    return `<span class="pct-badge" style="${style}">${cmV.toFixed(1)}</span>`;
+    return `<span class="pct-badge" style="${style}">${cmV.toFixed(2)}</span>`;
   };
 
   tbody.innerHTML = rows.map((r) => `
@@ -2477,9 +2492,9 @@ function renderKpiReport() {
       <td><span class="pct-badge ${pctClass(r.productivity)}">${fmtPct(r.productivity, 1)}</span></td>
       <td class="${r.zero > 0 ? 'cell-red-text' : 'cell-green-text'}">${fmtInt(r.zero)}</td>
       <td>${cmVsLmBadge(r.cmSkuPerBill, r.lmSkuPerBill)}</td>
-      <td>${r.lmSkuPerBill.toFixed(1)}</td>
-      <td>${fmtInt(r.dropSize)}</td>
-      <td><strong>${fmtInt(r.throughput)}</strong></td>
+      <td>${r.lmSkuPerBill.toFixed(2)}</td>
+      <td>${fmt(r.dropSize, 2)}</td>
+      <td><strong>${fmt(r.throughput, 2)}</strong></td>
     </tr>
   `).join('');
 
@@ -2491,9 +2506,9 @@ function renderKpiReport() {
       <td>${fmtPct(totProductivity, 1)}</td>
       <td>${fmtInt(totZero)}</td>
       <td>${cmVsLmBadge(totCmSkuPerBill, totLmSkuPerBill)}</td>
-      <td>${totLmSkuPerBill.toFixed(1)}</td>
-      <td>${fmtInt(totDropSize)}</td>
-      <td>${fmtInt(totThroughput)}</td>
+      <td>${totLmSkuPerBill.toFixed(2)}</td>
+      <td>${fmt(totDropSize, 2)}</td>
+      <td>${fmt(totThroughput, 2)}</td>
     </tr>
   `;
 }
@@ -3174,7 +3189,10 @@ function applyFetchedData(res) {
   const rName = res.reportName || res.reportKey || 'Report';
   pushNotification('success', `${rName} Updated`, `${rowCnt.toLocaleString()} rows${res.originalName ? ' • ' + res.originalName : ''}`);
   state.bookingData = res.bookingData;
-  if (res.reportKey === 'salesDump' && !$('dsrFromDate')?.value) state.dsrDateInitialized = false;
+  if (res.reportKey === 'salesDump') {
+    if (!$('dsrFromDate')?.value) state.dsrDateInitialized = false;
+    if (typeof window.scheduleSalesDumpAutoArchive === 'function') window.scheduleSalesDumpAutoArchive(res.originalName || 'Manual/Auto Sync');
+  }
   if (res.portals) state.portals = res.portals;
   if ($('fileBadge') && state.bookingData) $('fileBadge').textContent = state.bookingData.fileName;
   populateDropdowns();
@@ -10305,10 +10323,11 @@ function extractSalesDumpRowsFromObjects(rows) {
     const brand = normalizeStr(getFieldCI(r, ['Brand', 'BRAND'])).toUpperCase();
     const sku = normalizeStr(getFieldCI(r, ['SKU Description', 'SKU_DESCRIPTION', 'PROD LEVEL6 LONG DESCRIPTION', 'SKU']));
     const pop = normalizeStr(getFieldCI(r, ['POP CODE', 'POP']));
+    const invoiceNo = normalizeStr(getFieldCI(r, ['INVOICE NO', 'INVOICE_NO', 'Invoice No', 'INVOICE NUMBER', 'DOC NO', 'DOC_NO', 'DOCUMENT NO', 'DOCUMENT_NO', 'BILL NO', 'BILL_NO', 'INV NO', 'INV#']));
     const qtyCtn = toNum(getFieldCI(r, ['DELIVERED QTY1', 'QUANTITY (CTN', 'QTY (CTN', 'DELIVERED_QTY1']));
     const netSale = toNum(getFieldCI(r, ['NET SALE', 'NET_SALE', 'Net Sale']));
 
-    out.push({
+    const rowObj = {
       division,
       dsr,
       brand,
@@ -10317,7 +10336,9 @@ function extractSalesDumpRowsFromObjects(rows) {
       fullDate,
       qtyCtn,
       netSale
-    });
+    };
+    if (invoiceNo) rowObj.invoiceNo = invoiceNo;
+    out.push(rowObj);
   }
   return out;
 }
@@ -10751,6 +10772,7 @@ window.MayfairExcelParser = {
       if (res.portals && typeof state !== 'undefined' && state) state.portals = res.portals;
       refreshDesktopUi(res.originalName || fileName);
       if (typeof scheduleFirebasePush === 'function') scheduleFirebasePush('APK Report Sync');
+      if (res.reportKey === 'salesDump' && typeof window.scheduleSalesDumpAutoArchive === 'function') window.scheduleSalesDumpAutoArchive(res.originalName || fileName);
 
       localStorage.setItem(APK_LAST_KEY, String(meta.uploadedAt));
       lastErrorShown = '';
@@ -10969,4 +10991,777 @@ function saveCustomSamplingBrands(list) {
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
   else wire();
+})();
+
+/* === Google Drive Sales Dump Archive & Excel-Style Viewer (v2: Incremental + AutoFilter + Date Range + POP Name) === */
+(function initSalesDumpDriveArchive() {
+  const CFG_KEY = 'mayfair_sd_drive_archive_v1';
+  const GS_TEMPLATE = "/**\n * Mayfair Sales Pro \u2014 Google Drive Sales Dump Archive Bridge\n * Setup (1-time, 2 minutes):\n * 1. Go to https://script.google.com/ -> New project\n * 2. Paste this entire file into Code.gs and click Save\n * 3. Click Deploy -> New deployment -> Select type: Web app\n *    - Execute as: Me\n *    - Who has access: Anyone\n * 4. Click Deploy -> Authorize -> Copy the Web App URL (ends with /exec)\n * 5. Paste that URL into Mayfair Sales Pro -> Portals -> Sales Dump View\n */\n\nvar FOLDER_NAME = 'Mayfair-Sales-Dump-Archive';\nvar OPTIONAL_FOLDER_ID = ''; // Optional: paste specific Drive folder ID if you already created one\nvar OPTIONAL_API_KEY = '';   // Optional: leave blank for easy setup, or set a secret key\n\nfunction getArchiveFolder_() {\n  if (OPTIONAL_FOLDER_ID && OPTIONAL_FOLDER_ID.trim()) {\n    return DriveApp.getFolderById(OPTIONAL_FOLDER_ID.trim());\n  }\n  var it = DriveApp.getFoldersByName(FOLDER_NAME);\n  if (it.hasNext()) return it.next();\n  return DriveApp.createFolder(FOLDER_NAME);\n}\n\nfunction jsonOut_(obj) {\n  return ContentService\n    .createTextOutput(JSON.stringify(obj))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction authOk_(key) {\n  if (!OPTIONAL_API_KEY) return true;\n  return String(key || '') === OPTIONAL_API_KEY;\n}\n\nfunction sanitizeDate_(raw) {\n  var s = String(raw || '').trim();\n  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(s)) return s;\n  var d = new Date();\n  var y = d.getFullYear();\n  var m = String(d.getMonth() + 1).padStart(2, '0');\n  var day = String(d.getDate()).padStart(2, '0');\n  return y + '-' + m + '-' + day;\n}\n\nfunction doGet(e) {\n  try {\n    var p = (e && e.parameter) ? e.parameter : {};\n    if (!authOk_(p.key)) return jsonOut_({ ok: false, error: 'Unauthorized key' });\n    var action = String(p.action || 'list').toLowerCase();\n    var folder = getArchiveFolder_();\n\n    if (action === 'ping') {\n      return jsonOut_({\n        ok: true,\n        folderName: folder.getName(),\n        folderId: folder.getId(),\n        folderUrl: folder.getUrl()\n      });\n    }\n\n    if (action === 'list') {\n      var files = folder.getFiles();\n      var items = [];\n      while (files.hasNext()) {\n        var f = files.next();\n        if (f.isTrashed()) continue;\n        var name = f.getName();\n        var m = name.match(/^SalesDump_(\\d{4}-\\d{2}-\\d{2})\\.json$/i);\n        if (!m) continue;\n        items.push({\n          date: m[1],\n          fileName: name,\n          fileId: f.getId(),\n          size: f.getSize(),\n          updatedAt: f.getLastUpdated().toISOString()\n        });\n      }\n      items.sort(function (a, b) {\n        return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0);\n      });\n      return jsonOut_({\n        ok: true,\n        folderName: folder.getName(),\n        folderUrl: folder.getUrl(),\n        count: items.length,\n        items: items\n      });\n    }\n\n    if (action === 'get') {\n      var targetDate = sanitizeDate_(p.date);\n      var targetName = 'SalesDump_' + targetDate + '.json';\n      var matches = folder.getFilesByName(targetName);\n      var chosen = null;\n      while (matches.hasNext()) {\n        var cand = matches.next();\n        if (!cand.isTrashed()) {\n          if (!chosen || cand.getLastUpdated() > chosen.getLastUpdated()) chosen = cand;\n        }\n      }\n      if (!chosen) {\n        return jsonOut_({ ok: false, error: 'No Sales Dump found for ' + targetDate });\n      }\n      var text = chosen.getBlob().getDataAsString('UTF-8');\n      var payload = JSON.parse(text);\n      return jsonOut_({\n        ok: true,\n        date: targetDate,\n        fileName: chosen.getName(),\n        fileId: chosen.getId(),\n        updatedAt: chosen.getLastUpdated().toISOString(),\n        data: payload\n      });\n    }\n\n    return jsonOut_({ ok: false, error: 'Unknown action: ' + action });\n  } catch (err) {\n    return jsonOut_({ ok: false, error: String(err && err.message ? err.message : err) });\n  }\n}\n\nfunction doPost(e) {\n  try {\n    var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';\n    var body = JSON.parse(raw);\n    if (!authOk_(body.key)) return jsonOut_({ ok: false, error: 'Unauthorized key' });\n    var action = String(body.action || 'save').toLowerCase();\n\n    if (action === 'save') {\n      var folder = getArchiveFolder_();\n      var dateStr = sanitizeDate_(body.date);\n      var fileName = 'SalesDump_' + dateStr + '.json';\n      var rows = Array.isArray(body.rows) ? body.rows : [];\n      var snapshot = {\n        date: dateStr,\n        sourceFile: String(body.sourceFile || ''),\n        source: String(body.source || 'Desktop'),\n        savedAt: new Date().toISOString(),\n        rowCount: rows.length,\n        rows: rows\n      };\n      var content = JSON.stringify(snapshot);\n\n      // Update existing file for same date (no duplicates)\n      var existing = folder.getFilesByName(fileName);\n      var savedFile = null;\n      while (existing.hasNext()) {\n        var f = existing.next();\n        if (!f.isTrashed()) {\n          if (!savedFile) {\n            f.setContent(content);\n            savedFile = f;\n          } else {\n            f.setTrashed(true);\n          }\n        }\n      }\n      if (!savedFile) {\n        savedFile = folder.createFile(fileName, content, MimeType.PLAIN_TEXT);\n      }\n\n      return jsonOut_({\n        ok: true,\n        date: dateStr,\n        fileName: fileName,\n        fileId: savedFile.getId(),\n        rowCount: rows.length,\n        size: savedFile.getSize(),\n        folderName: folder.getName(),\n        folderUrl: folder.getUrl(),\n        updatedAt: savedFile.getLastUpdated().toISOString()\n      });\n    }\n\n    return jsonOut_({ ok: false, error: 'Unknown action: ' + action });\n  } catch (err) {\n    return jsonOut_({ ok: false, error: String(err && err.message ? err.message : err) });\n  }\n}\n";
+  const PREFERRED_COLS = ['division', 'dsr', 'brand', 'sku', 'pop', 'popName', 'fullDate', 'qtyCtn', 'netSale'];
+
+  let driveItems = [];
+  let loadedRows = [];
+  let loadedColumns = [];
+  let colFilters = {}; // colKey -> Set(string) of allowed values
+  let activePopoverCol = null;
+  let sortCol = null;
+  let sortAsc = true;
+  let archiveTimer = null;
+  let lastArchivedSig = '';
+  let lastFilteredRows = [];
+
+  function readCfg() {
+    try { return JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}; } catch (_) { return {}; }
+  }
+  function writeCfg(c) {
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(c || {})); } catch (_) {}
+  }
+  function colLetter(idx) {
+    let n = idx + 1, s = '';
+    while (n > 0) {
+      const m = (n - 1) % 26;
+      s = String.fromCharCode(65 + m) + s;
+      n = Math.floor((n - 1) / 26);
+    }
+    return s;
+  }
+  function todayIso() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function normPopKey(raw) {
+    if (typeof standardizePop === 'function') return standardizePop(raw);
+    return String(raw || '').trim().replace(/^0+/, '');
+  }
+  function buildPopNameMap() {
+    const map = new Map();
+    const outlets = (typeof state !== 'undefined' && state?.bookingData?.outletRows) || [];
+    for (let i = 0; i < outlets.length; i++) {
+      const o = outlets[i];
+      if (!o) continue;
+      const name = String(o.popName || o.shopName || o.outletName || o.name || '').trim();
+      if (!name) continue;
+      const k1 = normPopKey(o.popCode || '');
+      const k2 = normPopKey(o.popLongCode || '');
+      if (k1 && !map.has(k1)) map.set(k1, name);
+      if (k2 && !map.has(k2)) map.set(k2, name);
+    }
+    return map;
+  }
+  function enrichRowsWithPopName(rows) {
+    const popMap = buildPopNameMap();
+    return (Array.isArray(rows) ? rows : []).map((r) => {
+      if (!r || typeof r !== 'object') return r;
+      const existing = String(r.popName || r.shopName || r.outletName || '').trim();
+      if (existing) return r.popName ? r : { ...r, popName: existing };
+      const k = normPopKey(r.pop || r.popCode || r.popLongCode || '');
+      const looked = k ? (popMap.get(k) || '') : '';
+      return { ...r, popName: looked };
+    });
+  }
+  function rowDateIso(r) {
+    const fd = String(r?.fullDate || r?.date || '').trim();
+    const m = fd.match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : '';
+  }
+  function detectDumpMonthKey(rows) {
+    let best = '';
+    for (let i = 0; i < rows.length; i++) {
+      const d = rowDateIso(rows[i]);
+      if (d && d > best) best = d;
+    }
+    const ym = best ? best.slice(0, 7) : todayIso().slice(0, 7);
+    return { ym, masterDate: ym + '-01', latestDate: best || todayIso() };
+  }
+  function getMinMaxDate(rows) {
+    let minD = '', maxD = '';
+    for (let i = 0; i < rows.length; i++) {
+      const d = rowDateIso(rows[i]);
+      if (!d) continue;
+      if (!minD || d < minD) minD = d;
+      if (!maxD || d > maxD) maxD = d;
+    }
+    return { minD, maxD };
+  }
+  function niceHeader(k) {
+    const map = {
+      division: 'DIVISION',
+      dsr: 'DSR',
+      brand: 'BRAND',
+      sku: 'SKU',
+      pop: 'POP',
+      popName: 'POP NAME',
+      fullDate: 'FULL DATE',
+      qtyCtn: 'QTY CTN',
+      netSale: 'NET SALE'
+    };
+    if (map[k]) return map[k];
+    return String(k || '').replace(/([A-Z])/g, ' $1').replace(/[_-]+/g, ' ').trim().toUpperCase();
+  }
+  function orderColumns(rows) {
+    const colSet = new Set();
+    for (let i = 0; i < Math.min(rows.length, 300); i++) {
+      Object.keys(rows[i] || {}).forEach((k) => colSet.add(k));
+    }
+    colSet.add('popName');
+    const ordered = [];
+    for (const k of PREFERRED_COLS) {
+      if (colSet.has(k)) {
+        ordered.push(k);
+        colSet.delete(k);
+      }
+    }
+    for (const k of colSet) ordered.push(k);
+    return ordered;
+  }
+  function setStatus(msg, isErr) {
+    const el = $('sdvStatusMsg');
+    if (el) {
+      el.textContent = msg;
+      el.style.color = isErr ? '#dc2626' : '#0f766e';
+    }
+  }
+  function updateSavedLabel() {
+    const cfg = readCfg();
+    const el = $('sdvMetaSaved');
+    if (el) {
+      el.textContent = cfg.lastArchivedAt
+        ? `Last Archive: ${cfg.lastArchivedDate || ''} (${new Date(cfg.lastArchivedAt).toLocaleTimeString()})`
+        : 'Last Archive: —';
+    }
+    const folderLink = $('sdvOpenFolderLink');
+    if (folderLink) {
+      if (cfg.folderUrl) {
+        folderLink.href = cfg.folderUrl;
+        folderLink.style.display = 'inline-flex';
+      } else {
+        folderLink.style.display = 'none';
+      }
+    }
+  }
+  function buildGetUrl(baseUrl, params) {
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    const qs = Object.entries(params)
+      .filter(([, v]) => v !== undefined && v !== null && v !== '')
+      .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v))
+      .join('&');
+    return baseUrl + sep + qs;
+  }
+
+  async function fetchDriveList(cfg) {
+    const res = await fetch(buildGetUrl(cfg.url, { action: 'list', key: cfg.apiKey || '', _t: Date.now() }));
+    const data = await res.json();
+    if (!data || !data.ok) throw new Error(data?.error || 'List error');
+    return data;
+  }
+
+  // Incremental Save: Only adds NEW dates (e.g. Dec 23) to the single monthly Drive master file!
+  async function saveSalesDumpToDrive(rawRows, opts) {
+    const cfg = readCfg();
+    const url = String(cfg.url || '').trim();
+    if (!url) return { ok: false, error: 'Google Drive Web App URL set nahi hai.' };
+    if (!Array.isArray(rawRows) || !rawRows.length) return { ok: false, error: 'Sales Dump khali hai.' };
+
+    const incoming = enrichRowsWithPopName(rawRows);
+    const { ym, masterDate, latestDate } = detectDumpMonthKey(incoming);
+    const sig = `${masterDate}|${incoming.length}|${latestDate}|${opts?.sourceFile || ''}`;
+    if (opts && opts.skipIfSame && sig === lastArchivedSig) return { ok: true, skipped: true };
+
+    // Check existing archive for this month so we ONLY append new dates
+    let existingRows = [];
+    let targetDateKey = masterDate;
+    try {
+      const listData = await fetchDriveList(cfg);
+      const items = Array.isArray(listData.items) ? listData.items : [];
+      const monthItems = items.filter((it) => String(it.date || '').startsWith(ym));
+      if (monthItems.length) {
+        // Reuse existing latest file date in this month (or masterDate YYYY-MM-01) so ZERO duplicates!
+        const masterExists = monthItems.find((it) => it.date === masterDate);
+        targetDateKey = masterExists ? masterDate : monthItems[0].date;
+        const getRes = await fetch(buildGetUrl(cfg.url, { action: 'get', date: targetDateKey, key: cfg.apiKey || '', _t: Date.now() }));
+        const getData = await getRes.json();
+        if (getData && getData.ok && Array.isArray(getData.data?.rows)) {
+          existingRows = enrichRowsWithPopName(getData.data.rows);
+        }
+      }
+    } catch (_) {}
+
+    const incomingDates = new Set();
+    const incomingDateSums = {};
+    for (let i = 0; i < incoming.length; i++) {
+      const d = rowDateIso(incoming[i]);
+      if (d) {
+        incomingDates.add(d);
+        if (!incomingDateSums[d]) incomingDateSums[d] = { cnt: 0, net: 0, qty: 0 };
+        incomingDateSums[d].cnt += 1;
+        incomingDateSums[d].net += Number(incoming[i]?.netSale || 0);
+        incomingDateSums[d].qty += Number(incoming[i]?.qtyCtn || 0);
+      }
+    }
+
+    const existingDateSums = {};
+    const keptExistingRows = [];
+    for (let i = 0; i < existingRows.length; i++) {
+      const r = existingRows[i];
+      const d = rowDateIso(r);
+      if (d) {
+        if (!existingDateSums[d]) existingDateSums[d] = { cnt: 0, net: 0, qty: 0 };
+        existingDateSums[d].cnt += 1;
+        existingDateSums[d].net += Number(r?.netSale || 0);
+        existingDateSums[d].qty += Number(r?.qtyCtn || 0);
+      }
+      if (!d || !incomingDates.has(d)) {
+        keptExistingRows.push(r);
+      }
+    }
+
+    const changedDates = [];
+    for (const d of Array.from(incomingDates).sort()) {
+      const a = existingDateSums[d];
+      const b = incomingDateSums[d];
+      if (!a || a.cnt !== b.cnt || Math.abs(a.net - b.net) > 0.01 || Math.abs(a.qty - b.qty) > 0.001) {
+        changedDates.push(d);
+      }
+    }
+
+    // Check if existing rows were missing popName — if so, refresh file with enriched popName
+    const needsPopBackfill = existingRows.length > 0 && !existingRows.some((r) => String(r?.popName || '').trim()) && incoming.some((r) => String(r?.popName || '').trim());
+
+    let finalRows;
+    let modeLabel = '';
+    const diffCount = existingRows.length ? (keptExistingRows.length + incoming.length - existingRows.length) : incoming.length;
+    if (!existingRows.length) {
+      finalRows = incoming;
+      modeLabel = `Initial save (${finalRows.length.toLocaleString()} rows)`;
+    } else if (changedDates.length > 0) {
+      finalRows = keptExistingRows.concat(incoming);
+      const dRange = changedDates.length === 1 ? changedDates[0] : `${changedDates[0]} → ${changedDates[changedDates.length - 1]}`;
+      const deltaTxt = diffCount >= 0 ? `+${diffCount.toLocaleString()}` : `${diffCount.toLocaleString()}`;
+      modeLabel = `Synced ${changedDates.length} date(s) (${dRange}, ${deltaTxt} rows, canceled cleaned)`;
+    } else if (needsPopBackfill) {
+      finalRows = keptExistingRows.concat(incoming);
+      modeLabel = `Updated POP Names (${finalRows.length.toLocaleString()} rows)`;
+    } else {
+      lastArchivedSig = sig;
+      return { ok: true, upToDate: true, date: targetDateKey, rowCount: existingRows.length, addedCount: 0 };
+    }
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'save',
+        key: cfg.apiKey || '',
+        date: targetDateKey,
+        sourceFile: String(opts?.sourceFile || state?.bookingData?.fileName || ''),
+        source: String(opts?.source || 'Mayfair Sales Pro (Incremental)'),
+        rows: finalRows
+      })
+    });
+    const data = await res.json();
+    if (!data || !data.ok) throw new Error(data?.error || 'Drive save failed');
+
+    lastArchivedSig = sig;
+    writeCfg({
+      ...cfg,
+      lastArchivedDate: data.date || targetDateKey,
+      lastArchivedAt: new Date().toISOString(),
+      folderUrl: data.folderUrl || cfg.folderUrl || ''
+    });
+    updateSavedLabel();
+    return { ...data, addedCount: diffCount, modeLabel };
+  }
+
+  window.scheduleSalesDumpAutoArchive = function scheduleSalesDumpAutoArchive(sourceFile) {
+    const cfg = readCfg();
+    if (!cfg.url) return;
+    if (archiveTimer) clearTimeout(archiveTimer);
+    archiveTimer = setTimeout(async () => {
+      try {
+        const rows = state?.bookingData?.salesDumpRows || [];
+        if (!rows.length) return;
+        const res = await saveSalesDumpToDrive(rows, { sourceFile, skipIfSame: true });
+        if (res && res.ok && !res.skipped && !res.upToDate) {
+          if (typeof pushNotification === 'function') {
+            pushNotification('success', 'Drive Archive Updated', res.modeLabel || `${Number(res.rowCount || 0).toLocaleString()} rows`);
+          }
+        }
+      } catch (err) {
+        console.warn('[SalesDumpDriveArchive] auto-save failed:', err);
+      }
+    }, 2200);
+  };
+
+  async function refreshDriveDateList() {
+    const cfg = readCfg();
+    if (!cfg.url) {
+      if ($('sdvSetupCard')) $('sdvSetupCard').style.display = 'block';
+      setStatus('Pehle Drive Setup me Apps Script Web App URL save karein.', true);
+      return;
+    }
+    setStatus('Google Drive folder load ho raha hai...', false);
+    try {
+      const data = await fetchDriveList(cfg);
+      driveItems = Array.isArray(data.items) ? data.items : [];
+      if (data.folderUrl) {
+        writeCfg({ ...cfg, folderUrl: data.folderUrl });
+        updateSavedLabel();
+      }
+      const sel = $('sdvDateSelect');
+      if (sel) {
+        const prev = sel.value;
+        sel.innerHTML = driveItems.length
+          ? driveItems.map((it) => `<option value="${it.date}">${it.date} (${Math.max(1, Math.round((it.size || 0) / 1024))} KB)</option>`).join('')
+          : '<option value="">— Koi file saved nahi —</option>';
+        if (prev && driveItems.some((it) => it.date === prev)) sel.value = prev;
+      }
+      if (driveItems.length) {
+        const target = (sel && sel.value) || driveItems[0].date;
+        setStatus(`${driveItems.length} file(s) mili (${data.folderName || 'Drive Folder'}).`, false);
+        await loadDriveDumpByDate(target);
+      } else {
+        setStatus('Folder connected hai — "Save Today\'s Dump Now" dabayein.', false);
+      }
+    } catch (err) {
+      setStatus('Drive error: ' + (err.message || err), true);
+    }
+  }
+
+  async function loadDriveDumpByDate(dateStr) {
+    const cfg = readCfg();
+    if (!cfg.url || !dateStr) return;
+    setStatus(`Loading SalesDump_${dateStr}.json...`, false);
+    closeFilterPopover();
+    try {
+      const res = await fetch(buildGetUrl(cfg.url, { action: 'get', date: dateStr, key: cfg.apiKey || '', _t: Date.now() }));
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error(data?.error || 'File not found');
+      const payload = data.data || {};
+      loadedRows = enrichRowsWithPopName(Array.isArray(payload.rows) ? payload.rows : []);
+      loadedColumns = orderColumns(loadedRows);
+      colFilters = {};
+      sortCol = null;
+      sortAsc = true;
+      const { minD, maxD } = getMinMaxDate(loadedRows);
+      if ($('sdvStartDate')) $('sdvStartDate').value = minD;
+      if ($('sdvEndDate')) $('sdvEndDate').value = maxD;
+      renderExcelGrid();
+      setStatus(`Loaded: SalesDump_${dateStr}.json (${minD} → ${maxD})${payload.sourceFile ? ' • ' + payload.sourceFile : ''}`, false);
+    } catch (err) {
+      loadedRows = [];
+      loadedColumns = [];
+      renderExcelGrid();
+      setStatus('Load error: ' + (err.message || err), true);
+    }
+  }
+
+  function escHtml(v) {
+    return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function getFilteredRows(excludeColKey) {
+    const startD = String($('sdvStartDate')?.value || '').trim();
+    const endD = String($('sdvEndDate')?.value || '').trim();
+    const q = String($('sdvSearchInput')?.value || '').trim().toLowerCase();
+
+    return loadedRows.filter((r) => {
+      if (startD || endD) {
+        const rd = rowDateIso(r);
+        if (startD && (!rd || rd < startD)) return false;
+        if (endD && (!rd || rd > endD)) return false;
+      }
+      for (const [ck, allowedSet] of Object.entries(colFilters)) {
+        if (ck === excludeColKey || !allowedSet) continue;
+        const valStr = String(r[ck] ?? '').trim();
+        if (!allowedSet.has(valStr)) return false;
+      }
+      if (q) {
+        let hit = false;
+        for (let i = 0; i < loadedColumns.length; i++) {
+          const v = r[loadedColumns[i]];
+          if (v !== null && v !== undefined && String(v).toLowerCase().includes(q)) { hit = true; break; }
+        }
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }
+
+  function closeFilterPopover() {
+    const pop = $('sdvFilterPopover');
+    if (pop) pop.style.display = 'none';
+    activePopoverCol = null;
+  }
+
+  function openFilterPopover(colKey, anchorEl) {
+    const pop = $('sdvFilterPopover');
+    if (!pop) return;
+    if (activePopoverCol === colKey && pop.style.display !== 'none') {
+      closeFilterPopover();
+      return;
+    }
+    activePopoverCol = colKey;
+
+    const baseRows = getFilteredRows(colKey);
+    const counts = new Map();
+    for (let i = 0; i < baseRows.length; i++) {
+      const v = String(baseRows[i][colKey] ?? '').trim();
+      counts.set(v, (counts.get(v) || 0) + 1);
+    }
+    const uniqueVals = Array.from(counts.keys()).sort((a, b) => {
+      const an = Number(a), bn = Number(b);
+      if (a !== '' && b !== '' && Number.isFinite(an) && Number.isFinite(bn)) return an - bn;
+      return a.localeCompare(b);
+    });
+    const existingSet = colFilters[colKey] || null;
+    const tempSelected = new Set(existingSet ? Array.from(existingSet) : uniqueVals);
+
+    pop.innerHTML = `
+      <div class="sdv-fp-title">
+        <span>Filter: ${escHtml(niceHeader(colKey))}</span>
+        <button type="button" id="sdvFpClose" style="border:none;background:none;font-size:14px;cursor:pointer;color:#475569;">✕</button>
+      </div>
+      <div class="sdv-fp-sort">
+        <button type="button" id="sdvFpSortAsc">↑ Sort A–Z</button>
+        <button type="button" id="sdvFpSortDesc">↓ Sort Z–A</button>
+      </div>
+      <input type="text" id="sdvFpSearch" class="sdv-fp-search" placeholder="Search values..." />
+      <label class="sdv-fp-item" style="font-weight:700;padding:2px 4px;border-bottom:1px solid #e2e8f0;">
+        <input type="checkbox" id="sdvFpSelectAll" ${tempSelected.size === uniqueVals.length ? 'checked' : ''} />
+        <span>(Select All)</span>
+        <span class="sdv-fp-cnt">${uniqueVals.length}</span>
+      </label>
+      <div id="sdvFpList" class="sdv-fp-list"></div>
+      <div class="sdv-fp-actions">
+        <button type="button" id="sdvFpClear" class="btn btn-secondary btn-sm">Clear</button>
+        <button type="button" id="sdvFpApply" class="btn btn-primary btn-sm">OK</button>
+      </div>
+    `;
+
+    const listEl = $('sdvFpList');
+    const searchEl = $('sdvFpSearch');
+    const selectAllEl = $('sdvFpSelectAll');
+
+    function renderValList() {
+      const sq = String(searchEl.value || '').trim().toLowerCase();
+      const filteredVals = sq ? uniqueVals.filter((v) => (v || '(Blank)').toLowerCase().includes(sq)) : uniqueVals;
+      const cap = filteredVals.slice(0, 400);
+      listEl.innerHTML = cap.map((v) => {
+        const checked = tempSelected.has(v) ? 'checked' : '';
+        return `<label class="sdv-fp-item"><input type="checkbox" data-fv="${escHtml(v)}" ${checked} /><span title="${escHtml(v || '(Blanks)')}">${escHtml(v || '(Blanks)')}</span><span class="sdv-fp-cnt">${counts.get(v)}</span></label>`;
+      }).join('') + (filteredVals.length > cap.length ? `<div style="font-size:10.5px;color:#64748b;padding:4px;">+${filteredVals.length - cap.length} more — search to narrow</div>` : '');
+
+      listEl.querySelectorAll('input[data-fv]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const val = cb.getAttribute('data-fv');
+          if (cb.checked) tempSelected.add(val);
+          else tempSelected.delete(val);
+          selectAllEl.checked = tempSelected.size === uniqueVals.length;
+        });
+      });
+    }
+    renderValList();
+
+    searchEl.addEventListener('input', renderValList);
+    selectAllEl.addEventListener('change', () => {
+      const sq = String(searchEl.value || '').trim().toLowerCase();
+      const targetVals = sq ? uniqueVals.filter((v) => (v || '(Blank)').toLowerCase().includes(sq)) : uniqueVals;
+      if (selectAllEl.checked) targetVals.forEach((v) => tempSelected.add(v));
+      else targetVals.forEach((v) => tempSelected.delete(v));
+      renderValList();
+    });
+    $('sdvFpSortAsc').addEventListener('click', () => { sortCol = colKey; sortAsc = true; closeFilterPopover(); renderExcelGrid(); });
+    $('sdvFpSortDesc').addEventListener('click', () => { sortCol = colKey; sortAsc = false; closeFilterPopover(); renderExcelGrid(); });
+    $('sdvFpClose').addEventListener('click', closeFilterPopover);
+    $('sdvFpClear').addEventListener('click', () => { delete colFilters[colKey]; closeFilterPopover(); renderExcelGrid(); });
+    $('sdvFpApply').addEventListener('click', () => {
+      if (tempSelected.size === uniqueVals.length) delete colFilters[colKey];
+      else colFilters[colKey] = new Set(tempSelected);
+      closeFilterPopover();
+      renderExcelGrid();
+    });
+
+    const rect = anchorEl.getBoundingClientRect();
+    pop.style.display = 'flex';
+    const left = Math.min(Math.max(8, rect.left - 180), window.innerWidth - 270);
+    const top = Math.min(rect.bottom + 4, window.innerHeight - 375);
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+    setTimeout(() => searchEl?.focus(), 20);
+  }
+
+  function renderExcelGrid() {
+    const head = $('sdvExcelHead');
+    const body = $('sdvExcelBody');
+    if (!head || !body) return;
+
+    let rows = getFilteredRows(null);
+    if (sortCol) {
+      const c = sortCol;
+      rows = rows.slice().sort((a, b) => {
+        const av = a[c], bv = b[c];
+        const an = Number(av), bn = Number(bv);
+        if (Number.isFinite(an) && Number.isFinite(bn) && av !== '' && bv !== '') {
+          return sortAsc ? an - bn : bn - an;
+        }
+        return sortAsc
+          ? String(av ?? '').localeCompare(String(bv ?? ''))
+          : String(bv ?? '').localeCompare(String(av ?? ''));
+      });
+    }
+    lastFilteredRows = rows;
+
+    let sumQty = 0, sumVal = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      sumQty += Number(r.qtyCtn ?? r.ctn ?? 0) || 0;
+      sumVal += Number(r.netSale ?? r.netValue ?? r.amount ?? r.grossValue ?? r.value ?? 0) || 0;
+    }
+    const activeFilterCount = Object.keys(colFilters).length;
+    if ($('sdvMetaRows')) $('sdvMetaRows').textContent = `Rows: ${rows.length.toLocaleString()} / ${loadedRows.length.toLocaleString()}${activeFilterCount ? ` (${activeFilterCount} filter)` : ''}`;
+    if ($('sdvMetaQty')) $('sdvMetaQty').textContent = `Qty (CTN): ${sumQty.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+    if ($('sdvMetaVal')) $('sdvMetaVal').textContent = `Net Sale: ${sumVal.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+
+    if (!loadedColumns.length) {
+      head.innerHTML = '';
+      body.innerHTML = '<tr><td style="padding:28px;text-align:center;color:#64748b;font-weight:600;">Koi Sales Dump load nahi hai.</td></tr>';
+      return;
+    }
+
+    const letters = `<tr class="sdv-col-letters"><th class="sdv-corner"></th>` +
+      loadedColumns.map((_, i) => `<th>${colLetter(i)}</th>`).join('') + '</tr>';
+    const headers = `<tr class="sdv-col-headers"><th class="sdv-corner">#</th>` +
+      loadedColumns.map((k) => {
+        const arrow = sortCol === k ? (sortAsc ? ' ▲' : ' ▼') : '';
+        const isActive = Boolean(colFilters[k]);
+        return `<th><div class="sdv-th-inner"><span class="sdv-th-label" data-sdv-sort="${escHtml(k)}">${escHtml(niceHeader(k))}${arrow}</span><button type="button" class="sdv-filter-btn${isActive ? ' active' : ''}" data-sdv-filter="${escHtml(k)}" title="Filter ${escHtml(niceHeader(k))}">▼</button></div></th>`;
+      }).join('') + '</tr>';
+    head.innerHTML = letters + headers;
+
+    head.querySelectorAll('[data-sdv-sort]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const c = el.getAttribute('data-sdv-sort');
+        if (sortCol === c) sortAsc = !sortAsc;
+        else { sortCol = c; sortAsc = true; }
+        renderExcelGrid();
+      });
+    });
+    head.querySelectorAll('[data-sdv-filter]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openFilterPopover(btn.getAttribute('data-sdv-filter'), btn);
+      });
+    });
+
+    if (!rows.length) {
+      body.innerHTML = `<tr><td colspan="${loadedColumns.length + 1}" style="padding:28px;text-align:center;color:#64748b;font-weight:600;">Selected date range / filters me koi row nahi mili.</td></tr>`;
+      return;
+    }
+
+    const limRaw = String($('sdvRowLimit')?.value || '500');
+    const slice = limRaw === 'all' ? rows : rows.slice(0, Number(limRaw) || 500);
+    const htmlRows = [];
+    for (let i = 0; i < slice.length; i++) {
+      const r = slice[i];
+      let tds = `<td class="sdv-rownum">${i + 1}</td>`;
+      for (let j = 0; j < loadedColumns.length; j++) {
+        const v = r[loadedColumns[j]];
+        const isNum = typeof v === 'number' && Number.isFinite(v);
+        const disp = isNum ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : escHtml(v ?? '');
+        tds += isNum ? `<td class="sdv-num">${disp}</td>` : `<td>${disp}</td>`;
+      }
+      htmlRows.push(`<tr>${tds}</tr>`);
+    }
+    if (rows.length > slice.length) {
+      htmlRows.push(`<tr><td colspan="${loadedColumns.length + 1}" style="padding:10px;text-align:center;font-weight:700;color:#475569;background:#f1f5f9;">Showing first ${slice.length.toLocaleString()} of ${rows.length.toLocaleString()} rows — "Show All" select karein.</td></tr>`);
+    }
+    body.innerHTML = htmlRows.join('');
+  }
+
+  async function ensureSdvSheetJs() {
+    if (window.XLSX && window.XLSX.utils && window.XLSX.writeFile) return true;
+    const cdns = [
+      'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
+      'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
+    ];
+    for (const src of cdns) {
+      try {
+        await new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = src;
+          s.async = true;
+          s.onload = () => resolve(true);
+          s.onerror = () => reject(new Error('CDN failed'));
+          document.head.appendChild(s);
+        });
+        if (window.XLSX && window.XLSX.utils && window.XLSX.writeFile) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  async function exportCurrentDriveDumpExcel() {
+    const expRows = lastFilteredRows.length ? lastFilteredRows : loadedRows;
+    if (!expRows.length) {
+      setStatus('Export ke liye pehle koi date load karein.', true);
+      return;
+    }
+    const sD = $('sdvStartDate')?.value || '';
+    const eD = $('sdvEndDate')?.value || '';
+    const tag = (sD && eD) ? (sD === eD ? sD : `${sD}_to_${eD}`) : todayIso();
+    const cols = loadedColumns.length ? loadedColumns : orderColumns(expRows);
+    const headers = cols.map((k) => niceHeader(k));
+
+    setStatus('Excel file ready ho rahi hai...', false);
+    const hasXlsx = await ensureSdvSheetJs();
+    if (hasXlsx) {
+      const aoa = [headers];
+      for (let i = 0; i < expRows.length; i++) {
+        const r = expRows[i];
+        aoa.push(cols.map((k) => (r[k] !== undefined && r[k] !== null ? r[k] : '')));
+      }
+      const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = cols.map((k) => ({ wch: k === 'sku' ? 34 : (k === 'popName' ? 28 : (k === 'dsr' ? 26 : 14)) }));
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, ws, 'SalesDump');
+      window.XLSX.writeFile(wb, `SalesDump_${tag}.xlsx`);
+      setStatus(`✅ Downloaded SalesDump_${tag}.xlsx (${expRows.length.toLocaleString()} rows)`, false);
+      return;
+    }
+
+    // Fallback: Desktop native styled Excel IPC if available
+    if (window.api && typeof window.api.exportStyledTableExcel === 'function') {
+      try {
+        const bodyRows = expRows.map((r) => cols.map((k) => (r[k] !== undefined && r[k] !== null ? r[k] : '')));
+        const res = await window.api.exportStyledTableExcel({
+          fileName: `SalesDump_${tag}.xlsx`,
+          sheetName: 'SalesDump',
+          title: `Sales Dump (${tag})`,
+          headers,
+          rows: bodyRows
+        });
+        if (res && res.ok) {
+          setStatus(`✅ Downloaded SalesDump_${tag}.xlsx (${expRows.length.toLocaleString()} rows)`, false);
+          return;
+        }
+      } catch (_) {}
+    }
+
+    // Last-resort offline CSV download (opens directly in Excel)
+    const csvEsc = (v) => {
+      const s = String(v ?? '');
+      return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    const lines = [headers.map(csvEsc).join(',')];
+    for (let i = 0; i < expRows.length; i++) {
+      const r = expRows[i];
+      lines.push(cols.map((k) => csvEsc(r[k])).join(','));
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `SalesDump_${tag}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    setStatus(`✅ Downloaded SalesDump_${tag}.csv (${expRows.length.toLocaleString()} rows — Excel me khulega)`, false);
+  }
+
+  function openSalesDumpView() {
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+    $('tab-salesdumpview')?.classList.add('active');
+    const cfg = readCfg();
+    if ($('sdvScriptUrlInput')) $('sdvScriptUrlInput').value = cfg.url || '';
+    if ($('sdvApiKeyInput')) $('sdvApiKeyInput').value = cfg.apiKey || '';
+    updateSavedLabel();
+    if ($('sdvSetupCard')) $('sdvSetupCard').style.display = cfg.url ? 'none' : 'block';
+    if (cfg.url && !driveItems.length) refreshDriveDateList();
+  }
+
+  function bindEvents() {
+    $('btnOpenSalesDumpView')?.addEventListener('click', openSalesDumpView);
+    $('btnSdvBackToPortals')?.addEventListener('click', () => {
+      closeFilterPopover();
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+      document.querySelector('.tab-btn[data-tab="autosync"]')?.classList.add('active');
+      $('tab-autosync')?.classList.add('active');
+      if (typeof renderPortalsTab === 'function') renderPortalsTab();
+    });
+    $('btnSdvToggleSetup')?.addEventListener('click', () => {
+      const card = $('sdvSetupCard');
+      if (card) card.style.display = card.style.display === 'none' ? 'block' : 'none';
+    });
+    $('btnSdvSaveConfig')?.addEventListener('click', () => {
+      const url = String($('sdvScriptUrlInput')?.value || '').trim();
+      const apiKey = String($('sdvApiKeyInput')?.value || '').trim();
+      if (!url || !url.startsWith('https://')) {
+        setStatus('Valid https://script.google.com/macros/s/.../exec URL darj karein.', true);
+        return;
+      }
+      const cur = readCfg();
+      writeCfg({ ...cur, url, apiKey });
+      if ($('sdvSetupStatus')) $('sdvSetupStatus').textContent = '✅ Saved! Folder connect ho raha hai...';
+      refreshDriveDateList();
+    });
+    $('btnSdvCopyGs')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(GS_TEMPLATE);
+        if ($('sdvSetupStatus')) $('sdvSetupStatus').textContent = '✅ Apps Script code copy ho gaya — script.google.com me paste karein!';
+        if (typeof showToast === 'function') showToast('Apps Script Code Copied!');
+      } catch (_) {
+        setStatus('Copy nahi ho saka — attached SalesDump_Drive_Archive.gs file use karein.', true);
+      }
+    });
+    $('btnSdvRefreshList')?.addEventListener('click', refreshDriveDateList);
+    $('sdvDateSelect')?.addEventListener('change', (e) => {
+      const v = e.target.value;
+      if (v) loadDriveDumpByDate(v);
+    });
+    $('sdvStartDate')?.addEventListener('change', () => renderExcelGrid());
+    $('sdvEndDate')?.addEventListener('change', () => renderExcelGrid());
+    $('btnSdvClearFilters')?.addEventListener('click', () => {
+      colFilters = {};
+      sortCol = null;
+      sortAsc = true;
+      if ($('sdvSearchInput')) $('sdvSearchInput').value = '';
+      const { minD, maxD } = getMinMaxDate(loadedRows);
+      if ($('sdvStartDate')) $('sdvStartDate').value = minD;
+      if ($('sdvEndDate')) $('sdvEndDate').value = maxD;
+      closeFilterPopover();
+      renderExcelGrid();
+    });
+    $('btnSdvSaveNow')?.addEventListener('click', async () => {
+      const rows = state?.bookingData?.salesDumpRows || [];
+      if (!rows.length) {
+        setStatus('Current app me Sales Dump khali hai — pehle Sales Dump import karein.', true);
+        return;
+      }
+      setStatus(`Checking & merging ${rows.length.toLocaleString()} rows with Google Drive...`, false);
+      try {
+        const res = await saveSalesDumpToDrive(rows, { sourceFile: state?.bookingData?.fileName || 'Manual Save' });
+        if (res && res.upToDate) {
+          setStatus(`✓ Drive already up-to-date (${Number(res.rowCount || 0).toLocaleString()} rows) — koi nayi date nahi thi.`, false);
+        } else if (res && res.ok) {
+          setStatus(`✅ Synced: ${res.modeLabel || (res.rowCount + ' rows')}`, false);
+          await refreshDriveDateList();
+        }
+      } catch (err) {
+        setStatus('Save error: ' + (err.message || err), true);
+      }
+    });
+    $('sdvSearchInput')?.addEventListener('input', () => renderExcelGrid());
+    $('sdvRowLimit')?.addEventListener('change', () => renderExcelGrid());
+    $('btnSdvExportXlsx')?.addEventListener('click', exportCurrentDriveDumpExcel);
+
+    document.addEventListener('click', (e) => {
+      const pop = $('sdvFilterPopover');
+      if (pop && pop.style.display !== 'none' && !pop.contains(e.target) && !e.target.closest('[data-sdv-filter]')) {
+        closeFilterPopover();
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindEvents);
+  else bindEvents();
 })();

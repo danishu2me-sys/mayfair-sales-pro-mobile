@@ -258,10 +258,11 @@ function extractSalesDumpRowsFromObjects(rows) {
     const brand = normalizeStr(getFieldCI(r, ['Brand', 'BRAND'])).toUpperCase();
     const sku = normalizeStr(getFieldCI(r, ['SKU Description', 'SKU_DESCRIPTION', 'PROD LEVEL6 LONG DESCRIPTION', 'SKU']));
     const pop = normalizeStr(getFieldCI(r, ['POP CODE', 'POP']));
+    const invoiceNo = normalizeStr(getFieldCI(r, ['INVOICE NO', 'INVOICE_NO', 'Invoice No', 'INVOICE NUMBER', 'DOC NO', 'DOC_NO', 'DOCUMENT NO', 'DOCUMENT_NO', 'BILL NO', 'BILL_NO', 'INV NO', 'INV#']));
     const qtyCtn = toNum(getFieldCI(r, ['DELIVERED QTY1', 'QUANTITY (CTN', 'QTY (CTN', 'DELIVERED_QTY1']));
     const netSale = toNum(getFieldCI(r, ['NET SALE', 'NET_SALE', 'Net Sale']));
 
-    out.push({
+    const rowObj = {
       division,
       dsr,
       brand,
@@ -270,7 +271,9 @@ function extractSalesDumpRowsFromObjects(rows) {
       fullDate,
       qtyCtn,
       netSale
-    });
+    };
+    if (invoiceNo) rowObj.invoiceNo = invoiceNo;
+    out.push(rowObj);
   }
   return out;
 }

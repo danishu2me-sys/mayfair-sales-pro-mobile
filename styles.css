@@ -1337,3 +1337,231 @@ body.dark .admin-diff-pre { background: rgba(2, 6, 23, 0.55); }
 .ps-seq-danger:hover {
   background: rgba(220, 38, 38, 0.08) !important;
 }
+
+/* === Sales Dump View (Google Drive Archive — Excel Style) === */
+.sdv-excel-wrap {
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+  overflow: auto;
+  max-height: calc(100vh - 295px);
+  min-height: 360px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+.sdv-excel-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+  font-family: Calibri, "Segoe UI", Arial, sans-serif;
+  font-size: 12px;
+  color: #0f172a;
+}
+.sdv-excel-table thead tr.sdv-col-letters th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: center;
+  padding: 2px 6px;
+  border-right: 1px solid #cbd5e1;
+  border-bottom: 1px solid #94a3b8;
+  user-select: none;
+}
+.sdv-excel-table thead tr.sdv-col-headers th {
+  position: sticky;
+  top: 19px;
+  z-index: 4;
+  background: #1e3a8a;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: left;
+  padding: 6px 8px;
+  border-right: 1px solid #334155;
+  border-bottom: 2px solid #0f172a;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sdv-excel-table thead tr.sdv-col-headers th:hover {
+  background: #1d4ed8;
+}
+.sdv-excel-table .sdv-rownum {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: right;
+  padding: 4px 7px;
+  border-right: 1px solid #94a3b8;
+  border-bottom: 1px solid #cbd5e1;
+  min-width: 44px;
+  user-select: none;
+}
+.sdv-excel-table thead th.sdv-corner {
+  left: 0;
+  z-index: 6;
+  background: #cbd5e1;
+  border-right: 1px solid #94a3b8;
+  min-width: 44px;
+}
+.sdv-excel-table tbody td {
+  padding: 4px 8px;
+  border-right: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sdv-excel-table tbody tr:nth-child(even) td:not(.sdv-rownum) {
+  background: #f8fafc;
+}
+.sdv-excel-table tbody tr:hover td:not(.sdv-rownum) {
+  background: #dbeafe;
+}
+.sdv-excel-table td.sdv-num {
+  text-align: right;
+}
+
+/* === Excel AutoFilter Button & Dropdown Popover === */
+.sdv-th-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.sdv-th-label {
+  cursor: pointer;
+  flex: 1;
+}
+.sdv-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid rgba(255,255,255,0.35);
+  background: rgba(255,255,255,0.16);
+  color: #ffffff;
+  font-size: 9px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+.sdv-filter-btn:hover {
+  background: rgba(255,255,255,0.28);
+}
+.sdv-filter-btn.active {
+  background: #f59e0b;
+  color: #0f172a;
+  border-color: #fbbf24;
+  font-weight: 900;
+}
+.sdv-filter-popover {
+  position: fixed;
+  z-index: 9999;
+  width: 255px;
+  max-height: 360px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 12px;
+}
+.sdv-fp-title {
+  font-weight: 800;
+  font-size: 12px;
+  color: #1e3a8a;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sdv-fp-sort {
+  display: flex;
+  gap: 4px;
+}
+.sdv-fp-sort button {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.sdv-fp-sort button:hover { background: #e2e8f0; }
+.sdv-fp-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  font-size: 11.5px;
+}
+.sdv-fp-list {
+  flex: 1;
+  min-height: 110px;
+  max-height: 190px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sdv-fp-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: #0f172a;
+  padding: 2px 4px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  min-height: 22px;
+  white-space: nowrap;
+}
+.sdv-fp-item:hover {
+  background: #eff6ff;
+}
+.sdv-fp-item input[type="checkbox"] {
+  flex-shrink: 0;
+  margin: 0;
+}
+.sdv-fp-item span:not(.sdv-fp-cnt) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #0f172a;
+}
+.sdv-fp-item span.sdv-fp-cnt {
+  margin-left: auto;
+  color: #64748b;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.sdv-fp-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
