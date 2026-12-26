@@ -7352,6 +7352,9 @@ async function decompressBase64ToString(b64) {
 
 async function pushToFirebase(reason = 'Auto Sync') {
   if (!fbConfig.dbUrl || fbIsApplyingRemote) return false;
+  if (window.api?.isMobileWeb && reason !== 'Manual Push' && reason !== 'Price Structure') {
+    return false;
+  }
   const stateUrl = buildFbEndpoint('state');
   const metaUrl = buildFbEndpoint('meta');
   if (!stateUrl || !metaUrl) return false;
@@ -7427,6 +7430,7 @@ async function pushToFirebase(reason = 'Auto Sync') {
 
 function scheduleFirebasePush(reason = 'Update') {
   if (!fbConfig.dbUrl || fbIsApplyingRemote) return;
+  if (window.api?.isMobileWeb && reason !== 'Price Structure') return;
   clearTimeout(fbPushTimer);
   fbPushTimer = setTimeout(() => {
     fbPushTimer = null;
@@ -7442,7 +7446,7 @@ async function pullFromFirebase(force = false) {
   if (!metaUrl || !stateUrl) return false;
   setCloudSyncBadge('syncing', '🔄 Checking...');
   try {
-    const mRes = await fetch(metaUrl);
+    const mRes = await fetch(metaUrl, { cache: 'no-store' });
     if (!mRes.ok) throw new Error(`HTTP ${mRes.status}`);
     const meta = await mRes.json();
     if (!meta || !meta.updatedAt) {
@@ -7454,7 +7458,7 @@ async function pullFromFirebase(force = false) {
       setCloudSyncBadge('synced', '☁️ Synced');
       return false;
     }
-    const sRes = await fetch(stateUrl);
+    const sRes = await fetch(stateUrl, { cache: 'no-store' });
     if (!sRes.ok) {
       const errTxt = await sRes.text().catch(() => '');
       throw new Error(`HTTP ${sRes.status}${errTxt ? ': ' + errTxt.slice(0, 120) : ''}`);
@@ -7464,7 +7468,7 @@ async function pullFromFirebase(force = false) {
     if (rawCloud && rawCloud.compressed && Number(rawCloud.chunkCount) > 0) {
       const chunkPromises = [];
       for (let idx = 0; idx < Number(rawCloud.chunkCount); idx++) {
-        chunkPromises.push(fetch(buildFbEndpoint(`chunks/${idx}`)).then((r) => {
+        chunkPromises.push(fetch(buildFbEndpoint(`chunks/${idx}`), { cache: 'no-store' }).then((r) => {
           if (!r.ok) throw new Error(`Chunk ${idx} HTTP ${r.status}`);
           return r.json();
         }));
@@ -7545,8 +7549,8 @@ async function initFirebaseSync() {
       startFirebaseRealtimeListener();
       return showToast('Firebase URL empty hai.');
     }
-    const pulled = await pullFromFirebase(false);
-    if (!pulled) await pushToFirebase('Initial Cloud Sync');
+    const pulled = await pullFromFirebase(Boolean(window.api?.isMobileWeb));
+    if (!pulled && !window.api?.isMobileWeb) await pushToFirebase('Initial Cloud Sync');
     startFirebaseRealtimeListener();
     showToast('☁️ Firebase Cloud Sync connected!');
   });
@@ -7568,8 +7572,8 @@ async function initFirebaseSync() {
   });
 
   if (fbConfig.dbUrl) {
-    const pulled = await pullFromFirebase(false);
-    if (!pulled && Number(fbConfig.lastSyncAt || 0) === 0) {
+    const pulled = await pullFromFirebase(Boolean(window.api?.isMobileWeb));
+    if (!pulled && !window.api?.isMobileWeb && Number(fbConfig.lastSyncAt || 0) === 0) {
       await pushToFirebase('Initial Auto Sync');
     }
     startFirebaseRealtimeListener();
