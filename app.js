@@ -2321,7 +2321,7 @@ function renderKpiReport() {
     const skuSet = new Set();
     for (const r of cmRows) {
       if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
-      if (!matchesBrand(r)) continue;
+      if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
       if (r.sku) skuSet.add(r.sku);
     }
     const skus = Array.from(skuSet).sort();
@@ -2384,7 +2384,7 @@ function renderKpiReport() {
     if (!r.dsr || !r.pop) continue;
     if ((r.qtyCtn || 0) <= 0) continue;
     if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
-    if (!matchesBrand(r)) continue;
+    if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
     if (skuFilter !== 'ALL' && r.sku !== skuFilter) continue;
 
     const mapped = mapKpiDsrName(r.dsr) || r.dsr;
@@ -2407,7 +2407,7 @@ function renderKpiReport() {
   for (const r of cmPeriodRows) {
     if (!r.dsr || !r.pop || (r.qtyCtn || 0) <= 0) continue;
     if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
-    if (!matchesBrand(r)) continue;
+    if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
     if (skuFilter !== 'ALL' && r.sku !== skuFilter) continue;
     const mapped = mapKpiDsrName(r.dsr) || r.dsr;
     if (!isAllowedKpiDsr(mapped, r.dsr)) continue;
@@ -2425,7 +2425,7 @@ function renderKpiReport() {
   for (const r of lmPeriodRows) {
     if (!r.dsr || !r.pop || (r.qtyCtn || 0) <= 0) continue;
     if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
-    if (!matchesBrand(r)) continue;
+    if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
     if (skuFilter !== 'ALL' && r.sku !== skuFilter) continue;
     const mapped = mapKpiDsrName(r.dsr) || r.dsr;
     if (!isAllowedKpiDsr(mapped, r.dsr)) continue;
