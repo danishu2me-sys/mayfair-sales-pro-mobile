@@ -1980,19 +1980,64 @@ function renderSkuDetails() {
   if (!state.bookingData) return;
   const brandSel = $('skuBrandFilter');
   const prevBrand = brandSel.value;
+  const customBrands = (typeof loadCustomSamplingBrands === 'function') ? loadCustomSamplingBrands() : [];
   const brands = new Set();
   (state.bookingData.targetRows || []).forEach((r) => r.brand && brands.add(r.brand));
   (state.bookingData.bookingRows || []).forEach((r) => r.brand && brands.add(r.brand));
   brandSel.innerHTML = '<option value="ALL">All Brands</option>';
+  if (customBrands.length) {
+    const og = document.createElement('optgroup');
+    og.label = '⭐ Custom Brands';
+    customBrands.forEach((cb) => {
+      const opt = document.createElement('option');
+      opt.value = 'CUSTOM::' + cb.id;
+      opt.textContent = `⭐ ${cb.name} (${(cb.skus || []).length} SKUs)`;
+      og.appendChild(opt);
+    });
+    brandSel.appendChild(og);
+  }
   Array.from(brands).sort().forEach((b) => {
     const opt = document.createElement('option'); opt.value = b; opt.textContent = b; brandSel.appendChild(opt);
   });
-  if (brands.has(prevBrand)) brandSel.value = prevBrand;
+  const hasPrevCustom = prevBrand && prevBrand.startsWith('CUSTOM::') && customBrands.some((cb) => 'CUSTOM::' + cb.id === prevBrand);
+  if (hasPrevCustom || brands.has(prevBrand)) brandSel.value = prevBrand;
 
   const dataset = $('skuDatasetSelect').value;
   const brandFilter = brandSel.value;
+  const activeCustomBrand = brandFilter.startsWith('CUSTOM::')
+    ? customBrands.find((cb) => 'CUSTOM::' + cb.id === brandFilter) || null
+    : null;
+  const customSkuSet = activeCustomBrand
+    ? new Set((activeCustomBrand.skus || []).map((s) => String(s || '').trim().toUpperCase()))
+    : null;
+  const matchesBrand = (r) => {
+    if (brandFilter === 'ALL') return true;
+    if (customSkuSet) return customSkuSet.has(String(r.sku || '').trim().toUpperCase());
+    return r.brand === brandFilter;
+  };
   const q = $('skuSearchInput').value.trim().toLowerCase();
   const foot = $('skuTableFoot');
+
+  const updateSkuCounters = (dsrCount, metaText) => {
+    const badge = $('skuDsrCountBadge');
+    if (badge) badge.textContent = `👥 DSR Count: ${dsrCount}`;
+    const meta = $('skuMetaCountBadge');
+    if (meta) meta.textContent = metaText;
+    const chip = $('skuCustomActiveChip');
+    if (chip) {
+      if (activeCustomBrand) {
+        chip.style.display = 'inline-flex';
+        chip.innerHTML = `⭐ ${activeCustomBrand.name} (${(activeCustomBrand.skus || []).length} SKUs) <button type="button" id="btnClearSkuCustom" style="background:#7c3aed;color:#fff;border:none;border-radius:999px;padding:1px 7px;font-size:11px;font-weight:800;cursor:pointer;margin-left:2px;">✕</button>`;
+        $('btnClearSkuCustom')?.addEventListener('click', () => {
+          brandSel.value = 'ALL';
+          renderSkuDetails();
+        });
+      } else {
+        chip.style.display = 'none';
+        chip.innerHTML = '';
+      }
+    }
+  };
 
   if (state.skuView === 'division') {
     const brandDivMap = buildBrandDivisionMap();
@@ -2007,7 +2052,7 @@ function renderSkuDetails() {
     if (dataset === 'target') {
       for (const r of state.bookingData.targetRows || []) {
         if (!r.dsr) continue;
-        if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+        if (!matchesBrand(r)) continue;
         if (q && !r.dsr.toLowerCase().includes(q) && !(r.sku || '').toLowerCase().includes(q) && !(r.brand || '').toLowerCase().includes(q)) continue;
         const div = brandDivMap[(r.brand || '').toUpperCase()] || 'CONFECTIONERY';
         const mappedDsr = mapHistoricalDsrName(r.dsr, div) || r.dsr;
@@ -2037,6 +2082,7 @@ function renderSkuDetails() {
       const totConf = rows.reduce((s, r) => s + r.CONFECTIONERY, 0);
       const totAll = rows.reduce((s, r) => s + r.total, 0);
       const totTgt = rows.reduce((s, r) => s + r.targetTotal, 0);
+      updateSkuCounters(rows.length, `Division Wise • Target • Ach: ${fmt(totAll)} / Tgt: ${fmt(totTgt)} CTN`);
       if (foot) {
         foot.innerHTML = rows.length === 0 ? '' : `
           <tr>
@@ -2052,7 +2098,7 @@ function renderSkuDetails() {
     } else {
       for (const r of state.bookingData.bookingRows || []) {
         if (!r.dsr) continue;
-        if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+        if (!matchesBrand(r)) continue;
         if (q && !r.dsr.toLowerCase().includes(q) && !(r.sku || '').toLowerCase().includes(q) && !(r.brand || '').toLowerCase().includes(q)) continue;
         const div = brandDivMap[(r.brand || '').toUpperCase()] || 'CONFECTIONERY';
         const mappedDsr = mapHistoricalDsrName(r.dsr, div) || r.dsr;
@@ -2082,6 +2128,7 @@ function renderSkuDetails() {
       const totConf = rows.reduce((s, r) => s + r.CONFECTIONERY, 0);
       const totAll = rows.reduce((s, r) => s + r.total, 0);
       const totBills = rows.reduce((s, r) => s + r.bills, 0);
+      updateSkuCounters(rows.length, `Division Wise • Total: ${fmt(totAll)} CTN • Bills: ${fmtInt(totBills)}`);
       if (foot) {
         foot.innerHTML = rows.length === 0 ? '' : `
           <tr>
@@ -2101,7 +2148,7 @@ function renderSkuDetails() {
   if (dataset === 'target') {
     $('skuTableHead').innerHTML = `<tr><th class="left">DSR NAME</th><th class="left">BRAND</th><th class="left">SKU DESCRIPTION</th><th>MTD TARGET</th><th>MTD SALES</th><th>ACH %</th></tr>`;
     const allFiltered = (state.bookingData.targetRows || [])
-      .filter((r) => brandFilter === 'ALL' || r.brand === brandFilter)
+      .filter((r) => matchesBrand(r))
       .filter((r) => !q || r.dsr.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q) || r.brand.toLowerCase().includes(q));
     const filtered = allFiltered.slice(0, 300);
     $('skuTableBody').innerHTML = filtered.length === 0
@@ -2110,6 +2157,9 @@ function renderSkuDetails() {
           const ach = r.mtdTarget > 0 ? r.mtdSales / r.mtdTarget : 0;
           return `<tr><td class="left">${r.dsr}</td><td class="left">${r.brand}</td><td class="left">${r.sku}</td><td>${fmt(r.mtdTarget)}</td><td>${fmt(r.mtdSales)}</td><td><span class="pct-badge ${pctClass(ach)}">${fmtPct(ach)}</span></td></tr>`;
         }).join('');
+    const uniqDsrsT = new Set(allFiltered.map((r) => String(r.dsr || '').trim().toUpperCase()).filter(Boolean)).size;
+    const uniqSkusT = new Set(allFiltered.map((r) => String(r.sku || '').trim().toUpperCase()).filter(Boolean)).size;
+    updateSkuCounters(uniqDsrsT, `SKU Wise • ${uniqSkusT} SKUs • ${allFiltered.length.toLocaleString()} rows`);
     if (foot) {
       const totTgt = allFiltered.reduce((s, r) => s + (r.mtdTarget || 0), 0);
       const totSales = allFiltered.reduce((s, r) => s + (r.mtdSales || 0), 0);
@@ -2126,7 +2176,7 @@ function renderSkuDetails() {
   } else {
     $('skuTableHead').innerHTML = `<tr><th class="left">DSR</th><th class="left">CHANNEL</th><th class="left">BRAND</th><th class="left">SKU</th><th>CTN</th><th>BILL</th></tr>`;
     const allFiltered = (state.bookingData.bookingRows || [])
-      .filter((r) => brandFilter === 'ALL' || r.brand === brandFilter)
+      .filter((r) => matchesBrand(r))
       .filter((r) => !q || r.dsr.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q) || r.brand.toLowerCase().includes(q));
     const filtered = allFiltered.slice(0, 300);
     $('skuTableBody').innerHTML = filtered.length === 0
@@ -2134,6 +2184,9 @@ function renderSkuDetails() {
       : filtered.map((r) => `
           <tr><td class="left">${r.dsr}</td><td class="left">${r.channel}</td><td class="left">${r.brand}</td><td class="left">${r.sku}</td><td>${fmt(r.ctn)}</td><td>${r.bill}</td></tr>
         `).join('');
+    const uniqDsrsB = new Set(allFiltered.map((r) => String(r.dsr || '').trim().toUpperCase()).filter(Boolean)).size;
+    const uniqSkusB = new Set(allFiltered.map((r) => String(r.sku || '').trim().toUpperCase()).filter(Boolean)).size;
+    updateSkuCounters(uniqDsrsB, `SKU Wise • ${uniqSkusB} SKUs • ${allFiltered.length.toLocaleString()} rows`);
     if (foot) {
       const totCtn = allFiltered.reduce((s, r) => s + (r.ctn || 0), 0);
       const totBills = allFiltered.reduce((s, r) => s + (r.bill || 0), 0);
@@ -2268,7 +2321,7 @@ function renderKpiReport() {
     const skuSet = new Set();
     for (const r of cmRows) {
       if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
-      if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+      if (!matchesBrand(r)) continue;
       if (r.sku) skuSet.add(r.sku);
     }
     const skus = Array.from(skuSet).sort();
@@ -2331,7 +2384,7 @@ function renderKpiReport() {
     if (!r.dsr || !r.pop) continue;
     if ((r.qtyCtn || 0) <= 0) continue;
     if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
-    if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+    if (!matchesBrand(r)) continue;
     if (skuFilter !== 'ALL' && r.sku !== skuFilter) continue;
 
     const mapped = mapKpiDsrName(r.dsr) || r.dsr;
@@ -2354,7 +2407,7 @@ function renderKpiReport() {
   for (const r of cmPeriodRows) {
     if (!r.dsr || !r.pop || (r.qtyCtn || 0) <= 0) continue;
     if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
-    if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+    if (!matchesBrand(r)) continue;
     if (skuFilter !== 'ALL' && r.sku !== skuFilter) continue;
     const mapped = mapKpiDsrName(r.dsr) || r.dsr;
     if (!isAllowedKpiDsr(mapped, r.dsr)) continue;
@@ -2372,7 +2425,7 @@ function renderKpiReport() {
   for (const r of lmPeriodRows) {
     if (!r.dsr || !r.pop || (r.qtyCtn || 0) <= 0) continue;
     if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) continue;
-    if (brandFilter !== 'ALL' && r.brand !== brandFilter) continue;
+    if (!matchesBrand(r)) continue;
     if (skuFilter !== 'ALL' && r.sku !== skuFilter) continue;
     const mapped = mapKpiDsrName(r.dsr) || r.dsr;
     if (!isAllowedKpiDsr(mapped, r.dsr)) continue;
@@ -10893,10 +10946,17 @@ function saveCustomSamplingBrands(list) {
     box.querySelectorAll('.csb-btn-use').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-id');
-        if (typeof renderTodayPlan === 'function') renderTodayPlan();
-        const sel = document.getElementById('todayPlanSamplingBrand');
-        if (sel) { sel.value = 'CUSTOM::' + id; }
-        if (typeof renderTodayPlan === 'function') renderTodayPlan();
+        if (window.__csbContext === 'sku') {
+          if (typeof renderSkuDetails === 'function') renderSkuDetails();
+          const sSel = document.getElementById('skuBrandFilter');
+          if (sSel) sSel.value = 'CUSTOM::' + id;
+          if (typeof renderSkuDetails === 'function') renderSkuDetails();
+        } else {
+          if (typeof renderTodayPlan === 'function') renderTodayPlan();
+          const sel = document.getElementById('todayPlanSamplingBrand');
+          if (sel) { sel.value = 'CUSTOM::' + id; }
+          if (typeof renderTodayPlan === 'function') renderTodayPlan();
+        }
         const m = document.getElementById('customSamplingBrandModal');
         if (m) m.style.display = 'none';
       });
@@ -10920,6 +10980,7 @@ function saveCustomSamplingBrands(list) {
         saveCustomSamplingBrands(next);
         renderSavedBrands();
         if (typeof renderTodayPlan === 'function') renderTodayPlan();
+        if (typeof renderSkuDetails === 'function') renderSkuDetails();
       });
     });
   }
@@ -10933,17 +10994,19 @@ function saveCustomSamplingBrands(list) {
     const clearBtn = document.getElementById('btnCsbClearSel');
     const saveBtn = document.getElementById('btnSaveCsb');
 
-    if (openBtn && modal) {
-      openBtn.addEventListener('click', () => {
-        const nameEl = document.getElementById('csbNameInput');
-        if (nameEl) { nameEl.value = ''; delete nameEl.dataset.editId; }
-        selectedSkus.clear();
-        if (searchEl) searchEl.value = '';
-        renderSkuCheckboxes();
-        renderSavedBrands();
-        modal.style.display = 'flex';
-      });
-    }
+    const openCsbModalFor = (ctx) => {
+      window.__csbContext = ctx || 'today';
+      const nameEl = document.getElementById('csbNameInput');
+      if (nameEl) { nameEl.value = ''; delete nameEl.dataset.editId; }
+      selectedSkus.clear();
+      if (searchEl) searchEl.value = '';
+      renderSkuCheckboxes();
+      renderSavedBrands();
+      if (modal) modal.style.display = 'flex';
+    };
+    if (openBtn && modal) openBtn.addEventListener('click', () => openCsbModalFor('today'));
+    const skuOpenBtn = document.getElementById('btnSkuCustomBrand');
+    if (skuOpenBtn && modal) skuOpenBtn.addEventListener('click', () => openCsbModalFor('sku'));
     if (closeBtn && modal) closeBtn.addEventListener('click', () => { modal.style.display = 'none'; });
     if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
     if (searchEl) searchEl.addEventListener('input', renderSkuCheckboxes);
@@ -10980,10 +11043,18 @@ function saveCustomSamplingBrands(list) {
         }
         saveCustomSamplingBrands(list);
         renderSavedBrands();
-        if (typeof renderTodayPlan === 'function') renderTodayPlan();
-        const sel = document.getElementById('todayPlanSamplingBrand');
-        if (sel) sel.value = 'CUSTOM::' + targetId;
-        if (typeof renderTodayPlan === 'function') renderTodayPlan();
+        if (window.__csbContext === 'sku') {
+          if (typeof renderSkuDetails === 'function') renderSkuDetails();
+          const sSel = document.getElementById('skuBrandFilter');
+          if (sSel) sSel.value = 'CUSTOM::' + targetId;
+          if (typeof renderSkuDetails === 'function') renderSkuDetails();
+        } else {
+          if (typeof renderTodayPlan === 'function') renderTodayPlan();
+          const sel = document.getElementById('todayPlanSamplingBrand');
+          if (sel) sel.value = 'CUSTOM::' + targetId;
+          if (typeof renderTodayPlan === 'function') renderTodayPlan();
+          if (typeof renderSkuDetails === 'function') renderSkuDetails();
+        }
         if (modal) modal.style.display = 'none';
       });
     }
