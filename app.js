@@ -2945,15 +2945,38 @@ function renderTodayPlan() {
   if ($('tpTotalSub')) $('tpTotalSub').textContent = `Bills: ${fmtInt(totalBills)} | Retail + WS`;
   if ($('tpTableMeta')) $('tpTableMeta').textContent = `${allRows.length} DSRs | ${bookingRows.length.toLocaleString()} SKU lines`;
 
-  // 4. TSE / TSM Wise Today Plan Table & SMS 4 (from Brand Tracker)
+  // 4. TSE / TSM Wise Today Plan Table & SMS 4 (RPD pulled directly from DSR Leaderboard)
+  if ((!state.leaderboardRpdMap || state.leaderboardRpdMap.size === 0) && typeof renderDsrLeaderboard === 'function') {
+    try { renderDsrLeaderboard(); } catch (_) {}
+  }
+  const getLbRpdForDsr = (dsr) => {
+    const map = state.leaderboardRpdMap;
+    if (!map || !map.size || !dsr) return null;
+    const cKey = (typeof cleanZeroDsrName === 'function') ? cleanZeroDsrName(dsr) : '';
+    if (cKey && map.has(cKey)) return Number(map.get(cKey));
+    const nKey = String(dsr || '').replace(/\./g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+    if (nKey && map.has(nKey)) return Number(map.get(nKey));
+    return null;
+  };
   const dsrToTso = getDsrToTsoMap();
   const tsePlanMap = {};
   for (const tk of tsoKeys) {
     const activeList = (state.tsoMapping[tk] || []).filter((d) => !HISTORICAL_ALIAS_SET.has(d.toUpperCase()));
+    let lbRpdSum = 0;
+    let lbRpdHits = 0;
+    for (const d of activeList) {
+      const val = getLbRpdForDsr(d);
+      if (val !== null && Number.isFinite(val)) {
+        lbRpdSum += val;
+        lbRpdHits++;
+      }
+    }
     tsePlanMap[tk] = {
       key: tk,
       label: formatTseTsmLabel(tk),
       dsrCount: activeList.length,
+      lbRpdSum,
+      lbRpdHits,
       tgt: 0,
       ach: 0,
       booking: 0,
@@ -3003,7 +3026,8 @@ function renderTodayPlan() {
     const achPct = g.tgt > 0 ? g.ach / g.tgt : 0;
     const retailRpd = Math.max(0, (g.retailTgt - g.retailAch) / remainingDays);
     const wsRpd = Math.max(0, (g.wsTgt - g.wsAch) / remainingDays);
-    const rpd = retailRpd + wsRpd;
+    const fallbackRpd = retailRpd + wsRpd;
+    const rpd = g.lbRpdHits > 0 ? g.lbRpdSum : fallbackRpd;
     const retailPlan = retailRpd * 1.05;
     const wsPlan = wsRpd * 1.05;
     const todayPlan = rpd * 1.05;
