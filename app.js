@@ -7352,7 +7352,7 @@ async function decompressBase64ToString(b64) {
 
 async function pushToFirebase(reason = 'Auto Sync') {
   if (!fbConfig.dbUrl || fbIsApplyingRemote) return false;
-  if (window.api?.isMobileWeb && reason !== 'Manual Push' && reason !== 'Price Structure') {
+  if (window.api?.isMobileWeb && (reason === 'Initial Auto Sync' || reason === 'Initial Cloud Sync')) {
     return false;
   }
   const stateUrl = buildFbEndpoint('state');
@@ -7361,6 +7361,22 @@ async function pushToFirebase(reason = 'Auto Sync') {
   fbIsPushing = true;
   setCloudSyncBadge('syncing', '🔄 Syncing...');
   try {
+    // Freshness guard: never overwrite newer cloud data with stale local cache on background auto-sync
+    if (reason !== 'Manual Push' && reason !== 'Report Update' && reason !== 'APK Report Sync' && reason !== 'Stock Excel Import') {
+      try {
+        const chkRes = await fetch(metaUrl, { cache: 'no-store' });
+        if (chkRes.ok) {
+          const cloudMeta = await chkRes.json();
+          const cloudMs = toEpochMs(cloudMeta?.updatedAt || 0);
+          const localMs = toEpochMs(fbConfig.lastSyncAt || 0);
+          if (cloudMs > 0 && localMs > 0 && cloudMs > localMs && cloudMeta?.clientId !== FB_CLIENT_ID) {
+            fbIsPushing = false;
+            await pullFromFirebase(false);
+            return false;
+          }
+        }
+      } catch (_) {}
+    }
     // Clock-proof version guard: NEVER push stale local Price Structure over a higher ps_live.ver
     const livePs = await pullPriceStructureLiveNode();
     const localVer = getLocalPsVersion();
@@ -7430,7 +7446,6 @@ async function pushToFirebase(reason = 'Auto Sync') {
 
 function scheduleFirebasePush(reason = 'Update') {
   if (!fbConfig.dbUrl || fbIsApplyingRemote) return;
-  if (window.api?.isMobileWeb && reason !== 'Price Structure') return;
   clearTimeout(fbPushTimer);
   fbPushTimer = setTimeout(() => {
     fbPushTimer = null;
