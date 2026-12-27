@@ -7123,6 +7123,11 @@ function setCloudSyncBadge(mode, text) {
   }
 }
 
+function fbCacheBust(url) {
+  if (!url) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}_cb=${Date.now()}`;
+}
+
 function buildFbEndpoint(node) {
   const base = String(fbConfig.dbUrl || '').trim().replace(/\/+$/, '');
   if (!base) return '';
@@ -7364,7 +7369,7 @@ async function pushToFirebase(reason = 'Auto Sync') {
     // Freshness guard: never overwrite newer cloud data with stale local cache on background auto-sync
     if (reason !== 'Manual Push' && reason !== 'Report Update' && reason !== 'APK Report Sync' && reason !== 'Stock Excel Import') {
       try {
-        const chkRes = await fetch(metaUrl, { cache: 'no-store' });
+        const chkRes = await fetch(fbCacheBust(metaUrl));
         if (chkRes.ok) {
           const cloudMeta = await chkRes.json();
           const cloudMs = toEpochMs(cloudMeta?.updatedAt || 0);
@@ -7461,7 +7466,7 @@ async function pullFromFirebase(force = false) {
   if (!metaUrl || !stateUrl) return false;
   setCloudSyncBadge('syncing', '🔄 Checking...');
   try {
-    const mRes = await fetch(metaUrl, { cache: 'no-store' });
+    const mRes = await fetch(fbCacheBust(metaUrl));
     if (!mRes.ok) throw new Error(`HTTP ${mRes.status}`);
     const meta = await mRes.json();
     if (!meta || !meta.updatedAt) {
@@ -7473,7 +7478,7 @@ async function pullFromFirebase(force = false) {
       setCloudSyncBadge('synced', '☁️ Synced');
       return false;
     }
-    const sRes = await fetch(stateUrl, { cache: 'no-store' });
+    const sRes = await fetch(fbCacheBust(stateUrl));
     if (!sRes.ok) {
       const errTxt = await sRes.text().catch(() => '');
       throw new Error(`HTTP ${sRes.status}${errTxt ? ': ' + errTxt.slice(0, 120) : ''}`);
@@ -7483,7 +7488,7 @@ async function pullFromFirebase(force = false) {
     if (rawCloud && rawCloud.compressed && Number(rawCloud.chunkCount) > 0) {
       const chunkPromises = [];
       for (let idx = 0; idx < Number(rawCloud.chunkCount); idx++) {
-        chunkPromises.push(fetch(buildFbEndpoint(`chunks/${idx}`), { cache: 'no-store' }).then((r) => {
+        chunkPromises.push(fetch(fbCacheBust(buildFbEndpoint(`chunks/${idx}`))).then((r) => {
           if (!r.ok) throw new Error(`Chunk ${idx} HTTP ${r.status}`);
           return r.json();
         }));
@@ -9109,7 +9114,7 @@ function initDumpDataTab() {
     if (!url) return;
     isCheckingDumpReset = true;
     try {
-      const resp = await fetch(`${url}?_t=${Date.now()}`, { cache: 'no-store' });
+      const resp = await fetch(`${url}?_t=${Date.now()}`);
       if (!resp.ok) return;
       const remote = await resp.json();
       if (!remote || typeof remote !== 'object') return;
@@ -9147,7 +9152,7 @@ function initDumpDataTab() {
     if (!url) return;
     let baseVer = getLocalDumpFiltersVer();
     try {
-      const r0 = await fetch(`${url}?_t=${Date.now()}`, { cache: 'no-store' });
+      const r0 = await fetch(`${url}?_t=${Date.now()}`);
       if (r0.ok) {
         const d0 = await r0.json();
         const rVer = parseInt(d0?.ver || 0, 10) || 0;
@@ -9176,7 +9181,7 @@ function initDumpDataTab() {
     if (!url) return;
     isCheckingDumpFilters = true;
     try {
-      const resp = await fetch(`${url}?_t=${Date.now()}`, { cache: 'no-store' });
+      const resp = await fetch(`${url}?_t=${Date.now()}`);
       if (!resp.ok) return;
       const remote = await resp.json();
       if (!remote || typeof remote !== 'object') return;
@@ -9231,7 +9236,7 @@ function initDumpDataTab() {
       let baseVer = getLocalDumpResetVer();
       if (url) {
         try {
-          const r0 = await fetch(`${url}?_t=${Date.now()}`, { cache: 'no-store' });
+          const r0 = await fetch(`${url}?_t=${Date.now()}`);
           if (r0.ok) {
             const d0 = await r0.json();
             const rVer = parseInt(d0?.ver || 0, 10) || 0;
@@ -10838,7 +10843,7 @@ window.MayfairExcelParser = {
       const room = encodeURIComponent(cfg?.roomKey || 'rehman_br2_karachi');
       const auth = cfg?.authSecret ? `?auth=${encodeURIComponent(cfg.authSecret)}` : '';
 
-      const metaRes = await fetch(`${base}/mayfair_sync/${room}/apk_downloads/latest.json${auth}`, { cache: 'no-store' });
+      const metaRes = await fetch(`${base}/mayfair_sync/${room}/apk_downloads/latest.json${auth}`);
       if (!metaRes.ok) return;
       const meta = await metaRes.json();
       if (!meta || !meta.uploadedAt || !meta.firebasePath) return;
@@ -10846,7 +10851,7 @@ window.MayfairExcelParser = {
       const lastSeen = localStorage.getItem(APK_LAST_KEY) || '';
       if (lastSeen && String(meta.uploadedAt) <= lastSeen) return;
 
-      const dataRes = await fetch(`${base}/${meta.firebasePath}${auth}`, { cache: 'no-store' });
+      const dataRes = await fetch(`${base}/${meta.firebasePath}${auth}`);
       if (!dataRes.ok) throw new Error(`Firebase data HTTP ${dataRes.status}`);
       const payload = await dataRes.json();
       if (!payload || !payload.base64) throw new Error('Firebase payload missing base64');
