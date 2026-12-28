@@ -2216,6 +2216,7 @@ function mapKpiDsrName(rawDsr) {
 }
 
 function renderKpiReport() {
+  setTimeout(() => { bindSpbTrackerEvents(); if (__spbViewMode === 'tracker') renderSpbActionTracker(); }, 0);
   const hdrEl = $('kpiTableBlueHeader');
   if (hdrEl) {
     const periodLbl = (state.kpiPeriod || 'CM') === 'LM' ? 'LM' : 'CM';
@@ -11884,3 +11885,390 @@ function saveCustomSamplingBrands(list) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindEvents);
   else bindEvents();
 })();
+
+// =========================================================================
+// SKU/BILL LM+1 ACTION TRACKER (KPI's Report Sub-View)
+// =========================================================================
+let __spbLastSmsText = '';
+let __spbViewMode = 'summary'; // 'summary' | 'tracker'
+let __spbEventsBound = false;
+
+function setKpiSubView(mode) {
+  __spbViewMode = mode === 'tracker' ? 'tracker' : 'summary';
+  const sumPane = $('kpiSummaryPane');
+  const trkPane = $('kpiSpbTrackerPane');
+  const btnSum = $('btnKpiViewSummary');
+  const btnTrk = $('btnKpiViewSpbTracker');
+  if (sumPane) sumPane.style.display = __spbViewMode === 'summary' ? '' : 'none';
+  if (trkPane) trkPane.style.display = __spbViewMode === 'tracker' ? '' : 'none';
+  if (btnSum) btnSum.className = __spbViewMode === 'summary' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+  if (btnTrk) btnTrk.className = __spbViewMode === 'tracker' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+  if (__spbViewMode === 'tracker') renderSpbActionTracker();
+}
+
+function bindSpbTrackerEvents() {
+  if (__spbEventsBound) return;
+  const btnSum = $('btnKpiViewSummary');
+  const btnTrk = $('btnKpiViewSpbTracker');
+  if (!btnSum || !btnTrk) return;
+  __spbEventsBound = true;
+  btnSum.addEventListener('click', () => setKpiSubView('summary'));
+  btnTrk.addEventListener('click', () => setKpiSubView('tracker'));
+  ['spbDsrFilter', 'spbSectionFilter', 'spbTargetMode', 'spbStatusFilter', 'spbDaysLeft', 'spbBasisMode'].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener('change', () => renderSpbActionTracker());
+  });
+  const sEl = $('spbSearchInput');
+  if (sEl) sEl.addEventListener('input', () => renderSpbActionTracker());
+  const dEl = $('spbDaysLeft');
+  if (dEl) dEl.addEventListener('input', () => renderSpbActionTracker());
+  const cBtn = $('btnCopySpbSms');
+  if (cBtn) {
+    cBtn.addEventListener('click', async () => {
+      if (!__spbLastSmsText) {
+        showToast('Pehle DSR select karein.');
+        return;
+      }
+      try {
+        if (window.MayfairUiBridge?.copyText) {
+          window.MayfairUiBridge.copyText(__spbLastSmsText, 'DSR SKU/Bill Plan');
+        } else if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(__spbLastSmsText);
+          showToast('DSR SKU/Bill Plan SMS copied!');
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = __spbLastSmsText;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          showToast('DSR SKU/Bill Plan SMS copied!');
+        }
+      } catch (e) {
+        showToast('Copy failed: ' + (e.message || e));
+      }
+    });
+  }
+}
+
+function renderSpbActionTracker() {
+  bindSpbTrackerEvents();
+  const body = $('spbTrackerBody');
+  const dsrSel = $('spbDsrFilter');
+  const secSel = $('spbSectionFilter');
+  if (!body || !dsrSel || !secSel) return;
+
+  const outletRows = state.bookingData?.outletRows || [];
+  const salesDumpRows = state.bookingData?.salesDumpRows || [];
+  const lmSalesDumpRows = state.bookingData?.lmSalesDumpRows || [];
+  const divFilter = $('kpiDivisionFilter')?.value || 'ALL';
+  const brandFilter = $('kpiBrandFilter')?.value || 'ALL';
+  const skuFilter = $('kpiSkuFilter')?.value || 'ALL';
+  const boost = Number($('spbTargetMode')?.value || 1.0);
+  const statusFilter = $('spbStatusFilter')?.value || 'ALL';
+  const query = ($('spbSearchInput')?.value || '').trim().toLowerCase();
+
+  let cmYm = '';
+  for (const r of salesDumpRows) {
+    if (r.fullDate && r.fullDate.slice(0, 7) > cmYm) cmYm = r.fullDate.slice(0, 7);
+  }
+  let lmYm = '';
+  if (cmYm) {
+    const [yy, mm] = cmYm.split('-').map(Number);
+    const prevDate = new Date(yy, mm - 2, 1);
+    lmYm = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+  }
+  const cmPeriodRows = cmYm ? salesDumpRows.filter((r) => (r.fullDate || '').startsWith(cmYm)) : salesDumpRows;
+  const lmPeriodRows = lmSalesDumpRows.length > 0
+    ? lmSalesDumpRows
+    : (lmYm ? salesDumpRows.filter((r) => (r.fullDate || '').startsWith(lmYm)) : []);
+
+  const tsoSelVal = $('kpiTsoFilter')?.value || 'ALL TSO';
+  const spbIsAllowedDsr = (mapped, raw) => {
+    if (!tsoSelVal || tsoSelVal === 'ALL TSO' || tsoSelVal === 'ALL') return true;
+    const allowed = typeof getAllowedDsrsForTso === 'function' ? getAllowedDsrsForTso(tsoSelVal) : null;
+    if (!allowed || !allowed.size) return true;
+    return allowed.has(mapped) || allowed.has(raw) || allowed.has(cleanZeroDsrName(mapped));
+  };
+
+  // Build DSR list from outlets + dumps
+  const dsrSet = new Set();
+  for (const r of outletRows) {
+    const m = mapKpiDsrName(r.dsr) || r.dsr;
+    if (m && spbIsAllowedDsr(m, r.dsr)) dsrSet.add(m);
+  }
+  for (const r of cmPeriodRows) {
+    const m = mapKpiDsrName(r.dsr) || r.dsr;
+    if (m && spbIsAllowedDsr(m, r.dsr)) dsrSet.add(m);
+  }
+  if (dsrSet.size === 0) {
+    for (const r of outletRows) { const m = mapKpiDsrName(r.dsr) || r.dsr; if (m) dsrSet.add(m); }
+    for (const r of cmPeriodRows) { const m = mapKpiDsrName(r.dsr) || r.dsr; if (m) dsrSet.add(m); }
+  }
+  const dsrs = Array.from(dsrSet).sort();
+  const prevDsr = dsrSel.value;
+  dsrSel.innerHTML = '';
+  dsrs.forEach((d) => {
+    const opt = document.createElement('option');
+    opt.value = d;
+    opt.textContent = d;
+    dsrSel.appendChild(opt);
+  });
+  const selectedDsr = dsrs.includes(prevDsr) ? prevDsr : (dsrs[0] || '');
+  if (selectedDsr) dsrSel.value = selectedDsr;
+
+  if (!selectedDsr) {
+    body.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:18px;">Koi DSR data nahi mila — Outlet List aur Sales Dump upload karein.</td></tr>';
+    __spbLastSmsText = '';
+    return;
+  }
+
+  // Shops & Sections for selected DSR
+  const shopMap = new Map();
+  const secSet = new Set();
+  for (const r of outletRows) {
+    const m = mapKpiDsrName(r.dsr) || r.dsr;
+    if (m !== selectedDsr) continue;
+    const rawCode = String(r.popCode || r.popLongCode || '').trim();
+    const pop = standardizePop(rawCode);
+    if (!pop || shopMap.has(pop)) continue;
+    const sec = String(r.section || '').trim() || 'Unassigned';
+    secSet.add(sec);
+    shopMap.set(pop, {
+      pop,
+      rawCode: rawCode || pop,
+      popName: String(r.popName || '').trim() || pop,
+      section: sec,
+      cmSkus: new Set(),
+      lmSkus: new Set(),
+      cmBills: new Set(),
+      lmBills: new Set()
+    });
+  }
+
+  const sections = Array.from(secSet).sort();
+  const prevSec = secSel.value || 'ALL';
+  secSel.innerHTML = '<option value="ALL">All Sections</option>';
+  sections.forEach((s) => {
+    const opt = document.createElement('option');
+    opt.value = s;
+    opt.textContent = s;
+    secSel.appendChild(opt);
+  });
+  const selectedSec = sections.includes(prevSec) ? prevSec : 'ALL';
+  secSel.value = selectedSec;
+
+  // Aggregate CM & LM SKU/Bill for selected DSR + global route hot SKUs
+  const dsrCmBills = new Set();
+  const dsrCmLines = new Set();
+  const dsrCmDates = new Set();
+  const dsrLmBills = new Set();
+  const dsrLmLines = new Set();
+  const hotSkuShops = new Map(); // sku -> Set(pop)
+
+  const passFilters = (r) => {
+    if (!r.dsr || !r.pop || (r.qtyCtn || 0) <= 0) return false;
+    if (divFilter !== 'ALL' && (r.division || '').toUpperCase() !== divFilter) return false;
+    if (brandFilter !== 'ALL' && r.brand !== brandFilter) return false;
+    if (skuFilter !== 'ALL' && r.sku !== skuFilter) return false;
+    return (mapKpiDsrName(r.dsr) || r.dsr) === selectedDsr;
+  };
+
+  for (const r of cmPeriodRows) {
+    if (!passFilters(r)) continue;
+    const pop = standardizePop(r.pop);
+    const dt = (r.fullDate || '').slice(0, 10);
+    const invKey = String(r.invoiceNo || '').trim();
+    const billKey = invKey ? `INV|${invKey}` : `${pop}|${dt}`;
+    dsrCmBills.add(billKey);
+    if (dt) dsrCmDates.add(dt);
+    if (r.sku) {
+      dsrCmLines.add(`${billKey}|${r.sku}`);
+      if (!hotSkuShops.has(r.sku)) hotSkuShops.set(r.sku, new Set());
+      hotSkuShops.get(r.sku).add(pop);
+    }
+    if (!shopMap.has(pop)) {
+      shopMap.set(pop, {
+        pop,
+        rawCode: String(r.pop).trim(),
+        popName: String(r.popName || r.shopName || r.pop).trim(),
+        section: 'Outside PJP',
+        cmSkus: new Set(),
+        lmSkus: new Set(),
+        cmBills: new Set(),
+        lmBills: new Set()
+      });
+    }
+    const s = shopMap.get(pop);
+    s.cmBills.add(billKey);
+    if (r.sku) s.cmSkus.add(r.sku);
+  }
+
+  for (const r of lmPeriodRows) {
+    if (!passFilters(r)) continue;
+    const pop = standardizePop(r.pop);
+    const dt = (r.fullDate || '').slice(0, 10);
+    const invKey = String(r.invoiceNo || '').trim();
+    const billKey = invKey ? `INV|${invKey}` : `${pop}|${dt}`;
+    dsrLmBills.add(billKey);
+    if (r.sku) dsrLmLines.add(`${billKey}|${r.sku}`);
+    if (shopMap.has(pop)) {
+      const s = shopMap.get(pop);
+      s.lmBills.add(billKey);
+      if (r.sku) s.lmSkus.add(r.sku);
+    }
+  }
+
+  const lmBillsCount = dsrLmBills.size;
+  const lmLinesCount = dsrLmLines.size;
+  const cmBillsCount = dsrCmBills.size;
+  const cmLinesCount = dsrCmLines.size;
+
+  const lmSpb = lmBillsCount > 0 ? lmLinesCount / lmBillsCount : 0;
+  const cmSpb = cmBillsCount > 0 ? cmLinesCount / cmBillsCount : 0;
+  const targetSpb = lmSpb + boost;
+  const gapSpb = cmSpb - targetSpb;
+
+  // Ranked fast-moving SKUs in this DSR route
+  const hotSkusRanked = Array.from(hotSkuShops.entries())
+    .sort((a, b) => b[1].size - a[1].size)
+    .map(([sku]) => sku);
+
+  // Filter shops by Section
+  const secShops = Array.from(shopMap.values()).filter((s) =>
+    selectedSec === 'ALL' ? s.section !== 'Outside PJP' : s.section === selectedSec
+  );
+  const daysLeft = Math.max(1, Math.min(31, Math.floor(Number($('spbDaysLeft')?.value) || 1)));
+  const basisMode = $('spbBasisMode')?.value || 'AVG';
+  const avgDailyBills = dsrCmDates.size > 0 ? Math.max(1, Math.round(cmBillsCount / dsrCmDates.size)) : secShops.length;
+  const billsPerDay = basisMode === 'SHOPS' ? secShops.length : avgDailyBills;
+  const basisLabel = basisMode === 'SHOPS' ? 'shops' : 'avg bills';
+  const estTotalFutureBills = billsPerDay * daysLeft;
+  const totalLinesNeeded = Math.max(0, Math.ceil(targetSpb * (cmBillsCount + estTotalFutureBills) - cmLinesCount));
+  const avgNeedToday = estTotalFutureBills > 0 ? Math.max(targetSpb, totalLinesNeeded / estTotalFutureBills) : targetSpb;
+
+  // Build rows with smart SKU recommendations
+  let weakCount = 0;
+  let zeroCount = 0;
+  const computedRows = secShops.map((s) => {
+    const lmCnt = s.lmSkus.size;
+    const cmCnt = s.cmSkus.size;
+    const needCnt = Math.max(0, Math.ceil(targetSpb - cmCnt));
+    let status = 'HIT';
+    if (cmCnt === 0) { status = 'ZERO'; zeroCount++; }
+    else if (needCnt >= 3) { status = 'WEAK'; weakCount++; }
+    else if (needCnt >= 1) { status = 'CLOSE'; }
+
+    // Recommended SKUs: first LM SKUs not yet bought in CM, then Hot route SKUs
+    const lmMissing = Array.from(s.lmSkus).filter((sku) => !s.cmSkus.has(sku));
+    const hotMissing = hotSkusRanked.filter((sku) => !s.cmSkus.has(sku) && !s.lmSkus.has(sku));
+    const recs = [];
+    for (const sku of lmMissing) {
+      recs.push({ sku, kind: 'LM' });
+    }
+    for (const sku of hotMissing) {
+      recs.push({ sku, kind: 'Hot' });
+    }
+    return { ...s, lmCnt, cmCnt, needCnt, status, recs, cmSkuList: Array.from(s.cmSkus).sort() };
+  });
+
+  // Sort: highest need & LM opportunities first
+  computedRows.sort((a, b) => {
+    if (b.needCnt !== a.needCnt) return b.needCnt - a.needCnt;
+    return b.lmCnt - a.lmCnt;
+  });
+
+  // Update KPI Cards
+  if ($('spbKpiLm')) $('spbKpiLm').textContent = lmSpb.toFixed(2);
+  if ($('spbKpiLmMeta')) $('spbKpiLmMeta').textContent = `${lmLinesCount} lines / ${lmBillsCount} bills`;
+  if ($('spbKpiTarget')) $('spbKpiTarget').textContent = targetSpb.toFixed(2);
+  if ($('spbKpiRuleMeta')) $('spbKpiRuleMeta').textContent = `LM + ${boost.toFixed(1)} Rule`;
+  if ($('spbKpiCm')) {
+    $('spbKpiCm').textContent = cmSpb.toFixed(2);
+    $('spbKpiCm').style.color = cmSpb >= targetSpb ? 'var(--green-text,#15803d)' : 'var(--red-text,#b91c1c)';
+  }
+  if ($('spbKpiCmMeta')) $('spbKpiCmMeta').textContent = `${cmLinesCount} lines / ${cmBillsCount} bills`;
+  if ($('spbKpiGap')) {
+    $('spbKpiGap').textContent = (gapSpb >= 0 ? '+' : '') + gapSpb.toFixed(2);
+    $('spbKpiGap').style.color = gapSpb >= 0 ? 'var(--green-text,#15803d)' : 'var(--red-text,#b91c1c)';
+  }
+  if ($('spbKpiGapLines')) $('spbKpiGapLines').textContent = totalLinesNeeded > 0 ? `+${totalLinesNeeded} SKU lines needed` : 'Target Achieved!';
+  if ($('spbKpiShops')) $('spbKpiShops').textContent = String(secShops.length);
+  if ($('spbKpiWeakCount')) $('spbKpiWeakCount').textContent = `${weakCount} weak / ${zeroCount} zero CM`;
+  if ($('spbKpiTodayNeed')) $('spbKpiTodayNeed').textContent = `${avgNeedToday.toFixed(1)}`;
+  if ($('spbKpiTodaySub')) $('spbKpiTodaySub').textContent = `${daysLeft} day(s) × ${billsPerDay} ${basisLabel} = ${estTotalFutureBills} bills`;
+  if ($('spbTableBanner')) {
+    $('spbTableBanner').textContent = `🎯 ${selectedDsr} | Section: ${selectedSec} | Target: ${targetSpb.toFixed(2)} SKU/Bill (LM ${lmSpb.toFixed(2)} + ${boost.toFixed(1)})`;
+  }
+
+  // Apply UI status & search filter
+  const visible = computedRows.filter((r) => {
+    if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
+    if (query) {
+      const hay = `${r.popName} ${r.rawCode} ${r.section} ${(r.cmSkuList || []).join(' ')} ${r.recs.map((x) => x.sku).join(' ')}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  const esc = (t) => String(t || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  if (visible.length === 0) {
+    body.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:18px;">Is filter ke mutabiq koi shop nahi mili.</td></tr>';
+  } else {
+    const cap = visible.slice(0, 180);
+    body.innerHTML = cap.map((r) => {
+      const badge = r.status === 'HIT'
+        ? '<span style="background:#dcfce7;color:#166534;padding:2px 7px;border-radius:10px;font-weight:700;font-size:11px;">🟢 Hit</span>'
+        : r.status === 'CLOSE'
+          ? '<span style="background:#fef9c3;color:#854d0e;padding:2px 7px;border-radius:10px;font-weight:700;font-size:11px;">🟡 Close</span>'
+          : r.status === 'ZERO'
+            ? '<span style="background:#fee2e2;color:#991b1b;padding:2px 7px;border-radius:10px;font-weight:700;font-size:11px;">⚪ Zero CM</span>'
+            : '<span style="background:#fee2e2;color:#b91c1c;padding:2px 7px;border-radius:10px;font-weight:700;font-size:11px;">🔴 Weak</span>';
+      const pillHtml = (x) => `<span style="display:inline-block;margin:2px 3px 2px 0;padding:2px 6px;border-radius:6px;font-size:10.5px;font-weight:700;background:${x.kind === 'LM' ? '#dbeafe' : '#f3e8ff'};color:${x.kind === 'LM' ? '#1e40af' : '#6b21a8'};">${x.kind}: ${esc(x.sku)}</span>`;
+      const showLimit = 5;
+      const headRecs = r.recs.slice(0, showLimit);
+      const restRecs = r.recs.slice(showLimit);
+      const pills = r.recs.length > 0
+        ? headRecs.map(pillHtml).join('')
+          + (restRecs.length > 0
+            ? `<span class="spb-extra-wrap" style="display:none;">${restRecs.map(pillHtml).join('')}</span>`
+              + `<button type="button" onclick="var w=this.previousElementSibling;var open=w.style.display!=='none';w.style.display=open?'none':'inline';this.textContent=open?'+${restRecs.length} more (Show All)':'Show Less';" style="display:inline-block;margin:2px 3px 2px 0;padding:2px 7px;border-radius:6px;font-size:10.5px;font-weight:800;background:#0f766e;color:#fff;border:none;cursor:pointer;">+${restRecs.length} more (Show All)</button>`
+            : '')
+        : '<span style="color:var(--text-muted,#64748b);font-size:11px;">All route SKUs covered</span>';
+      const cmList = r.cmSkuList || [];
+      const cmShow = cmList.slice(0, 6);
+      const cmMore = cmList.length - cmShow.length;
+      const cmPills = cmList.length > 0
+        ? cmShow.map((sk) => `<span style="display:inline-block;margin:2px 3px 2px 0;padding:2px 6px;border-radius:6px;font-size:10.5px;font-weight:700;background:#dcfce7;color:#166534;">✓ ${esc(sk)}</span>`).join('')
+          + (cmMore > 0 ? `<span style="display:none;">${cmList.slice(6).map((sk) => `<span style="display:inline-block;margin:2px 3px 2px 0;padding:2px 6px;border-radius:6px;font-size:10.5px;font-weight:700;background:#dcfce7;color:#166534;">✓ ${esc(sk)}</span>`).join('')}</span><button type="button" onclick="var w=this.previousElementSibling;var open=w.style.display!=='none';w.style.display=open?'none':'inline';this.textContent=open?'+${cmMore} more':'Show Less';" style="display:inline-block;margin:2px 3px 2px 0;padding:2px 7px;border-radius:6px;font-size:10.5px;font-weight:800;background:#cbd5e1;color:#0f172a;border:none;cursor:pointer;">+${cmMore} more</button>` : '')
+        : '<span style="color:var(--text-muted,#64748b);font-size:11px;">No CM billing yet</span>';
+      return `<tr>
+        <td class="left"><strong>${esc(r.popName)}</strong><div style="font-size:10.5px;color:var(--text-muted,#64748b);">${esc(r.rawCode)}</div></td>
+        <td>${esc(r.section)}</td>
+        <td>${r.lmCnt}</td>
+        <td><strong>${r.cmCnt}</strong></td>
+        <td style="font-weight:800;color:${r.needCnt > 0 ? '#b91c1c' : '#15803d'};">${r.needCnt > 0 ? `+${r.needCnt}` : '0'}</td>
+        <td>${badge}</td>
+        <td class="left" style="max-width:290px;white-space:normal;">${cmPills}</td>
+        <td class="left" style="max-width:310px;white-space:normal;">${pills}</td>
+      </tr>`;
+    }).join('');
+    if (visible.length > cap.length) {
+      body.innerHTML += `<tr><td colspan="8" style="text-align:center;font-size:11.5px;color:var(--text-muted,#64748b);padding:8px;">Showing top ${cap.length} of ${visible.length} shops — Section ya Search filter se narrow karein.</td></tr>`;
+    }
+  }
+
+  // Build WhatsApp-ready DSR SMS
+  const topLines = computedRows.filter((r) => r.needCnt > 0).slice(0, 8).map((r, idx) =>
+    `${idx + 1}. ${r.popName} (Need +${r.needCnt}) → ${r.recs.slice(0, 3).map((x) => x.sku).join(', ') || 'Add extra SKU'}`
+  );
+  __spbLastSmsText = [
+    `*SKU/Bill LM+${boost.toFixed(1)} Plan — ${selectedDsr}*`,
+    `Section: ${selectedSec} (${secShops.length} shops)`,
+    `LM: ${lmSpb.toFixed(2)} | Target: ${targetSpb.toFixed(2)} | CM: ${cmSpb.toFixed(2)}`,
+    `Target (${daysLeft} din × ${billsPerDay} ${basisLabel}): *${avgNeedToday.toFixed(1)} SKUs/bill*`,
+    '',
+    '*Top Focus Shops:*',
+    ...(topLines.length ? topLines : ['Sab shops on target hain!'])
+  ].join('\n');
+}

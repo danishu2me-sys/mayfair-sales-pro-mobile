@@ -617,6 +617,14 @@
           </div>
         </div>
 
+
+        <!-- KPI Sub-View Toggle -->
+        <div id="kpiSubViewBar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 12px;">
+          <button id="btnKpiViewSummary" class="btn btn-primary btn-sm" type="button" style="font-weight:800;">📊 KPI Summary</button>
+          <button id="btnKpiViewSpbTracker" class="btn btn-secondary btn-sm" type="button" style="font-weight:800;">🎯 SKU/Bill LM+1 Action Tracker</button>
+        </div>
+
+        <div id="kpiSummaryPane">
         <div class="zp-kpi-grid">
           <div class="kpi-card">
             <div class="kpi-label">Covered Outlets</div>
@@ -661,6 +669,97 @@
             <tbody id="kpiReportBody"></tbody>
             <tfoot id="kpiReportFoot"></tfoot>
           </table>
+        </div>
+        </div><!-- /kpiSummaryPane -->
+
+        <!-- SKU/BILL LM+1 ACTION TRACKER PANE -->
+        <div id="kpiSpbTrackerPane" style="display:none;">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;padding:10px 12px;border-radius:10px;border:1px solid var(--border,#cbd5e1);background:var(--card-bg,#ffffff);">
+            <select id="spbDsrFilter" title="Select DSR" style="min-width:165px;"></select>
+            <select id="spbSectionFilter" title="Select Section / Today PJP" style="min-width:160px;">
+              <option value="ALL">All Sections</option>
+            </select>
+            <select id="spbTargetMode" title="SKU/Bill Target Rule">
+              <option value="1.0" selected>Target: LM + 1.0</option>
+              <option value="0.5">Target: LM + 0.5</option>
+              <option value="1.5">Target: LM + 1.5</option>
+              <option value="2.0">Target: LM + 2.0</option>
+            </select>
+            <div style="display:flex;align-items:center;gap:5px;padding:2px 7px;border-radius:8px;border:1.5px solid #0f766e;background:#f0fdfa;" title="Booking ke baqi din dalen (target un dinon mein divide hoga)">
+              <span style="font-size:11.5px;font-weight:800;color:#0f766e;white-space:nowrap;">Days Left:</span>
+              <input id="spbDaysLeft" type="number" min="1" max="31" value="1" style="width:48px;padding:3px 5px;border-radius:6px;border:1px solid #0f766e;font-weight:800;text-align:center;" />
+            </div>
+            <select id="spbBasisMode" title="Calculation Basis (Avg Daily Bills vs Section Shops)">
+              <option value="AVG" selected>Basis: Avg Daily Bills</option>
+              <option value="SHOPS">Basis: Section Shops</option>
+            </select>
+            <select id="spbStatusFilter" title="Shop Status Filter">
+              <option value="ALL">All Shops</option>
+              <option value="WEAK">Weak (Need +3 or more)</option>
+              <option value="CLOSE">Close (Need +1 to +2)</option>
+              <option value="ZERO">Zero CM (Not Billed)</option>
+              <option value="HIT">On Target</option>
+            </select>
+            <input type="text" id="spbSearchInput" placeholder="Search Shop / SKU..." style="min-width:155px;" />
+            <button id="btnCopySpbSms" class="btn btn-sm" type="button" style="background:#059669;color:#fff;font-weight:800;margin-left:auto;">📲 Copy DSR SMS</button>
+          </div>
+
+          <div class="zp-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px;">
+            <div class="kpi-card">
+              <div class="kpi-label">LM SKU/Bill</div>
+              <div class="kpi-value" id="spbKpiLm">0.00</div>
+              <div class="kpi-sub" id="spbKpiLmMeta">0 lines / 0 bills</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Target SKU/Bill</div>
+              <div class="kpi-value" id="spbKpiTarget" style="color:#1d4ed8;">0.00</div>
+              <div class="kpi-sub" id="spbKpiRuleMeta">LM + 1.0 Rule</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">CM SKU/Bill</div>
+              <div class="kpi-value" id="spbKpiCm">0.00</div>
+              <div class="kpi-sub" id="spbKpiCmMeta">0 lines / 0 bills</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Gap vs Target</div>
+              <div class="kpi-value" id="spbKpiGap">0.00</div>
+              <div class="kpi-sub" id="spbKpiGapLines">0 SKU lines needed</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Section Shops</div>
+              <div class="kpi-value" id="spbKpiShops">0</div>
+              <div class="kpi-sub" id="spbKpiWeakCount">0 weak / 0 zero CM</div>
+            </div>
+            <div class="kpi-card" style="border:1.5px solid #2563eb;">
+              <div class="kpi-label">Needed Today / Bill</div>
+              <div class="kpi-value" id="spbKpiTodayNeed" style="color:#0369a1;">0.0</div>
+              <div class="kpi-sub" id="spbKpiTodaySub">Avg SKUs per section bill</div>
+            </div>
+          </div>
+
+          <div class="table-wrap" style="max-height:calc(100vh - 335px);">
+            <table id="spbTrackerTable">
+              <thead>
+                <tr>
+                  <th colspan="8" id="spbTableBanner" style="background:#0f766e;color:#fff;text-align:center;padding:9px 12px;font-size:12.5px;font-weight:800;">🎯 SKU/BILL LM+1 ACTION TRACKER — SHOP-WISE PITCH LIST</th>
+                </tr>
+                <tr>
+                  <th class="left">Shop Name / Code</th>
+                  <th>Section</th>
+                  <th>LM SKUs</th>
+                  <th>CM SKUs</th>
+                  <th>Need (+)</th>
+                  <th>Status</th>
+                  <th class="left">CM SKUs Given (Already Billed)</th>
+                  <th class="left">Recommended SKUs (Pitch Today)</th>
+                </tr>
+              </thead>
+              <tbody id="spbTrackerBody"></tbody>
+            </table>
+          </div>
+          <div style="margin-top:8px;font-size:11.5px;color:var(--text-muted,#64748b);">
+            Tip: <b>LM</b> tag = wo SKU jo is shop ne pichle mahine liya tha magar is mahine nahi (sab se tez convert). <b>Hot</b> tag = is DSR route ke top fast-moving SKUs jo abhi is shop par zero hain.
+          </div>
         </div>
       </section>
 
