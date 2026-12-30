@@ -30,6 +30,25 @@
           <button id="btnDanishPortfolio" class="btn btn-sm" type="button" title="Danish Raees — Portfolio &amp; App Showcase" style="margin-left:10px;background:linear-gradient(135deg,#0ea5e9,#2563eb);color:#fff;font-weight:700;border:none;border-radius:999px;padding:5px 12px;font-size:11.5px;box-shadow:0 2px 10px rgba(37,99,235,0.35);white-space:nowrap;">👤 Danish Portfolio</button>
         </div>
 
+        <div class="topbar-date-center-group">
+          <div id="topbarDateBadge" class="topbar-date-badge" title="Today's Date">
+            <svg class="topbar-date-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+              <line x1="16" y1="2" x2="16" y2="6"></line>
+              <line x1="8" y1="2" x2="8" y2="6"></line>
+              <line x1="3" y1="10" x2="21" y2="10"></line>
+            </svg>
+            <span id="topbarDateText"></span>
+          </div>
+          <div id="topbarClockBadge" class="topbar-clock-badge" title="Live Clock">
+            <svg class="topbar-clock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <polyline points="12 7 12 12 15.5 14"></polyline>
+            </svg>
+            <span id="topbarClockText">--:--:--</span>
+          </div>
+        </div>
+
         <div class="topbar-actions">
           <button id="btnCloudSync" class="btn btn-secondary btn-sm top-pill-btn" type="button" title="Firebase Centralized Cloud Sync">☁️ Cloud: Off</button>
           <button id="btnAdminPanel" class="btn btn-secondary btn-sm top-pill-btn top-admin-btn" type="button" title="Admin Panel &amp; AI Live Editor">🛠️ Admin</button>
@@ -53,19 +72,55 @@
         </div>
       </div>
 
-      <nav class="tabs">
-        <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
-        <button class="tab-btn" data-tab="tracker">Brand Tracker</button>
-        <button class="tab-btn" data-tab="dsr">DSR Leaderboard</button>
-        <button class="tab-btn" data-tab="skus">SKU Details</button>
-        <button class="tab-btn" data-tab="zeropurchase">Zero Purchase</button>
-        <button class="tab-btn" data-tab="kpi">KPI's Report</button>
-        <button class="tab-btn" data-tab="todayplan">Today Plan</button>
-        <button class="tab-btn" data-tab="stockreport">Stock Report</button>
-        <button class="tab-btn" data-tab="dumpdata">Dump Data</button>
-        <button class="tab-btn" data-tab="dsrtracking">DSR Tracking</button>
-        <button class="tab-btn" data-tab="dsrperformance">⚡ DSR Performance</button>
-        <button class="tab-btn" data-tab="autosync">Portals 🔒</button>
+      <nav class="tabs exec-nav-ribbon" aria-label="Main Navigation">
+        <button class="tab-btn active" data-tab="dashboard">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Dashboard</span>
+        </button>
+        <button class="tab-btn" data-tab="tracker">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+          <span>Brand Tracker</span>
+        </button>
+        <button class="tab-btn" data-tab="dsr">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+          <span>DSR Leaderboard</span>
+        </button>
+        <button class="tab-btn" data-tab="skus">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          <span>SKU Details</span>
+        </button>
+        <button class="tab-btn" data-tab="zeropurchase">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/><path d="m11 6 4 4m0-4-4 4"/></svg>
+          <span>Zero Purchase</span>
+        </button>
+        <button class="tab-btn" data-tab="kpi">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-6"/></svg>
+          <span>KPI's Report</span>
+        </button>
+        <button class="tab-btn" data-tab="todayplan">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="m9 16 2 2 4-4"/></svg>
+          <span>Today Plan</span>
+        </button>
+        <button class="tab-btn" data-tab="stockreport">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="5" rx="1.5"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/></svg>
+          <span>Stock Report</span>
+        </button>
+        <button class="tab-btn" data-tab="dumpdata">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+          <span>Dump Data</span>
+        </button>
+        <button class="tab-btn" data-tab="dsrtracking">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span>DSR Tracking</span>
+        </button>
+        <button class="tab-btn" data-tab="dsrperformance">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+          <span>DSR Performance</span>
+        </button>
+        <button class="tab-btn" data-tab="autosync">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Portals</span>
+        </button>
       </nav>
     </header>
 
@@ -79,13 +134,50 @@
       <!-- TAB 0: MAIN DASHBOARD -->
       <section id="tab-dashboard" class="tab-panel active">
         <div class="dash-hero">
-          <div>
-            <h2>MAYFAIR SALES PRO — EXECUTIVE DASHBOARD</h2>
-            <p class="subtitle" style="color: #cbd5e1; margin-top: 2px;">REHMAN ENTERPRISES BR2 - KARACHI &nbsp;|&nbsp; Developer: Danish Rais</p>
+          <div class="dash-hero-cards">
+            <button type="button" class="dash-mini-card dash-mini-zero" id="btnDashHeroZero" title="Open Zero Purchase Report">
+              <span class="dash-mini-ico" aria-hidden="true">🛒</span>
+              <span class="dash-mini-text">
+                <span class="dash-mini-lbl">Zero Purchase</span>
+                <span class="dash-mini-val" id="dashHeroZeroVal">0</span>
+                <span class="dash-mini-sub" id="dashHeroZeroSub">0 / 0 Shops</span>
+              </span>
+            </button>
+            <button type="button" class="dash-mini-card dash-mini-stock" id="btnDashHeroStock" title="Open Current Stock Report">
+              <span class="dash-mini-ico" aria-hidden="true">📦</span>
+              <span class="dash-mini-text">
+                <span class="dash-mini-lbl">Current Stock</span>
+                <span class="dash-mini-val" id="dashHeroStockVal">0 CTN</span>
+                <span class="dash-mini-sub" id="dashHeroStockSub">0 SKUs Available</span>
+              </span>
+            </button>
+            <button type="button" class="dash-mini-card dash-mini-price" id="btnOpenPriceStructure" title="Open Price Structure &amp; Net Margin Analysis">
+              <span class="dash-mini-ico" aria-hidden="true">💰</span>
+              <span class="dash-mini-text">
+                <span class="dash-mini-lbl">Price Structure</span>
+                <span class="dash-mini-val">Rate List</span>
+                <span class="dash-mini-sub">Trade Prices &amp; Net Margins</span>
+              </span>
+            </button>
           </div>
           <div class="dash-hero-actions">
-            <button id="btnOpenPriceStructure" class="btn-ps-flash" type="button" title="Open Price Structure &amp; Net Margin Analysis">💰 Price Structure</button>
-            <span id="dashTimeMeta" class="dash-meta-pill">Time Gone: 0.0%</span>
+            <div id="dashTimeMeta" class="dash-time-ring" title="Time Gone: 0.0% (0 / 27 Days)">
+              <svg viewBox="0 0 100 100" class="dash-time-svg" aria-hidden="true">
+                <defs>
+                  <linearGradient id="tgRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#2563eb" />
+                    <stop offset="100%" stop-color="#ef4444" />
+                  </linearGradient>
+                </defs>
+                <circle class="dash-time-track" cx="50" cy="50" r="42" />
+                <circle id="dashTimeArc" class="dash-time-arc" cx="50" cy="50" r="42" stroke="url(#tgRingGrad)" stroke-dasharray="263.89" stroke-dashoffset="263.89" />
+              </svg>
+              <div class="dash-time-center">
+                <span class="dash-time-title">TIME GONE</span>
+                <span id="dashTimePct" class="dash-time-pct">0%</span>
+                <span id="dashTimeDays" class="dash-time-days">0/27 Days</span>
+              </div>
+            </div>
             <select id="dashTsoFilter" class="dash-tso-select"></select>
             <div class="font-zoom-ctrl" data-report-font-ctrl title="Report Font Size (Click any table/KPI area to resize only that area)"><button type="button" class="btn-font-dec" title="Decrease Font">A-</button><span class="font-zoom-val">13px</span><button type="button" class="btn-font-inc" title="Increase Font">A+</button><button type="button" class="btn-font-reset" title="Reset Font">↺</button></div>
           </div>

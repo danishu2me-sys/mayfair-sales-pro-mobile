@@ -419,118 +419,80 @@ function drawDashDsrChart(items) {
   const canvas = $('dashDsrChart');
   if (!canvas) return;
   const wrap = canvas.parentElement;
-  const width = Math.max(320, wrap.clientWidth || 640);
-  const height = Math.max(240, wrap.clientHeight || 280);
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(dpr, dpr);
+  if (!wrap) return;
 
-  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-  const textCol = isLight ? '#334155' : '#cbd5e1';
-  const mutedCol = isLight ? '#64748b' : '#94a3b8';
-  const gridCol = isLight ? 'rgba(148, 163, 184, 0.25)' : 'rgba(148, 163, 184, 0.16)';
+  canvas.style.display = 'none';
+  const oldTip = $('dashChartTooltip');
+  if (oldTip) oldTip.classList.add('hidden');
 
-  ctx.clearRect(0, 0, width, height);
+  let listEl = $('dashDsrRankedList');
+  if (!listEl) {
+    listEl = document.createElement('div');
+    listEl.id = 'dashDsrRankedList';
+    listEl.className = 'dsr-ranked-list';
+    wrap.appendChild(listEl);
+  }
   state.dashChartBars = [];
 
   if (!items || items.length === 0) {
-    ctx.fillStyle = mutedCol;
-    ctx.font = '600 13px "Segoe UI", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('No DSR data available. Upload Sales Dump / Target reports.', width / 2, height / 2);
+    listEl.innerHTML = '<div class="dsr-ranked-empty">No DSR data available. Upload Sales Dump / Target reports.</div>';
     return;
   }
 
-  const padL = 52;
-  const padR = 16;
-  const padT = 22;
-  const padB = 54;
-  const plotW = width - padL - padR;
-  const plotH = height - padT - padB;
+  const ranked = [...items].sort((a, b) => (b.cmVal || 0) - (a.cmVal || 0));
+  const maxVal = Math.max(10, ...ranked.map((d) => Math.max(Number(d.cmVal) || 0, Number(d.lmVal) || 0)));
+  const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  const maxVal = Math.max(10, ...items.flatMap((d) => [d.cmVal, d.lmVal])) * 1.15;
+  listEl.innerHTML = ranked.map((d, idx) => {
+    const cm = Math.max(0, Number(d.cmVal) || 0);
+    const lm = Math.max(0, Number(d.lmVal) || 0);
+    const cmPct = Math.max(2, (cm / maxVal) * 100);
+    const lmPct = lm > 0 ? Math.max(2, (lm / maxVal) * 100) : 0;
+    const diff = cm - lm;
+    const growthPct = lm > 0 ? (diff / lm) * 100 : (cm > 0 ? 100 : 0);
+    const gCls = diff > 0.01 ? 'is-up' : (diff < -0.01 ? 'is-down' : 'is-flat');
+    const gIcon = diff > 0.01 ? '↗' : (diff < -0.01 ? '↘' : '•');
+    const gText = `${diff >= 0 ? '+' : ''}${growthPct.toFixed(1)}%`;
+    const rankCls = idx === 0 ? 'rank-1' : (idx === 1 ? 'rank-2' : (idx === 2 ? 'rank-3' : ''));
+    const displayName = String(d.shortName || d.dsr || '').trim();
+    const tip = `${d.dsr}\nCM: ${Math.round(cm).toLocaleString()} CTN | LM: ${Math.round(lm).toLocaleString()} CTN\nGap: ${diff >= 0 ? '+' : ''}${Math.round(diff).toLocaleString()} CTN (${gText})`;
 
-  // Gridlines
-  const steps = 4;
-  ctx.font = '600 10.5px "Segoe UI", Arial, sans-serif';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  for (let i = 0; i <= steps; i++) {
-    const val = (maxVal / steps) * i;
-    const y = padT + plotH - (plotH * i) / steps;
-    ctx.strokeStyle = gridCol;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(padL, y);
-    ctx.lineTo(padL + plotW, y);
-    ctx.stroke();
+    return `
+      <div class="dsr-ranked-row" title="${esc(tip)}">
+        <div class="dsr-ranked-name-col">
+          <span class="dsr-rank-badge ${rankCls}">${idx + 1}</span>
+          <span class="dsr-rank-name">${esc(displayName)}</span>
+        </div>
+        <div class="dsr-ranked-bars-col">
+          <div class="dsr-bar-line">
+            <div class="dsr-bar-track">
+              <div class="dsr-bar-fill dsr-bar-cm" style="width:${cmPct.toFixed(1)}%"></div>
+            </div>
+            <span class="dsr-bar-val">${Math.round(cm).toLocaleString()}</span>
+          </div>
+          <div class="dsr-bar-line dsr-bar-line-lm">
+            <div class="dsr-bar-track dsr-bar-track-lm">
+              <div class="dsr-bar-fill dsr-bar-lm" style="width:${lmPct.toFixed(1)}%"></div>
+            </div>
+            <span class="dsr-bar-val-lm">${Math.round(lm).toLocaleString()}</span>
+          </div>
+        </div>
+        <span class="dsr-growth-pill ${gCls}">${gIcon} ${gText}</span>
+      </div>
+    `;
+  }).join('');
 
-    ctx.fillStyle = mutedCol;
-    ctx.fillText(Math.round(val).toLocaleString(), padL - 8, y);
-  }
-
-  const groupW = plotW / items.length;
-  const barW = Math.min(24, Math.max(8, groupW * 0.3));
-  const gap = Math.min(6, Math.max(2, groupW * 0.08));
-
-  items.forEach((d, idx) => {
-    const cx = padL + groupW * idx + groupW / 2;
-    const cmH = Math.max(0, (d.cmVal / maxVal) * plotH);
-    const lmH = Math.max(0, (d.lmVal / maxVal) * plotH);
-
-    const cmX = cx - barW - gap / 2;
-    const cmY = padT + plotH - cmH;
-    const lmX = cx + gap / 2;
-    const lmY = padT + plotH - lmH;
-
-    // CM Bar
-    const gCm = ctx.createLinearGradient(0, cmY, 0, padT + plotH);
-    gCm.addColorStop(0, '#60a5fa');
-    gCm.addColorStop(1, '#2563eb');
-    ctx.fillStyle = gCm;
-    ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(cmX, cmY, barW, cmH, [4, 4, 0, 0]) : ctx.rect(cmX, cmY, barW, cmH);
-    ctx.fill();
-
-    // LM Bar
-    const gLm = ctx.createLinearGradient(0, lmY, 0, padT + plotH);
-    gLm.addColorStop(0, '#fbbf24');
-    gLm.addColorStop(1, '#d97706');
-    ctx.fillStyle = gLm;
-    ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(lmX, lmY, barW, lmH, [4, 4, 0, 0]) : ctx.rect(lmX, lmY, barW, lmH);
-    ctx.fill();
-
-    // Value labels on top if wide enough
-    if (groupW >= 54) {
-      ctx.fillStyle = textCol;
-      ctx.font = '700 9.5px "Segoe UI", Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      if (d.cmVal > 0) ctx.fillText(Math.round(d.cmVal), cmX + barW / 2, cmY - 2);
-      if (d.lmVal > 0) ctx.fillText(Math.round(d.lmVal), lmX + barW / 2, lmY - 2);
-    }
-
-    // X-axis label (short clean DSR name)
-    ctx.save();
-    ctx.translate(cx, padT + plotH + 10);
-    ctx.rotate(-0.38);
-    ctx.fillStyle = textCol;
-    ctx.font = '700 10px "Segoe UI", Arial, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'top';
-    const shortName = d.shortName.length > 13 ? d.shortName.slice(0, 12) + '..' : d.shortName;
-    ctx.fillText(shortName, 4, 0);
-    ctx.restore();
-
-    state.dashChartBars.push({
-      x1: padL + groupW * idx,
-      x2: padL + groupW * (idx + 1),
-      data: d
-    });
-  });
+  // Footer summary
+  const totCm = ranked.reduce((s, d) => s + (Number(d.cmVal) || 0), 0);
+  const totLm = ranked.reduce((s, d) => s + (Number(d.lmVal) || 0), 0);
+  const netDiff = totCm - totLm;
+  const netPct = totLm > 0 ? (netDiff / totLm) * 100 : 0;
+  listEl.innerHTML += `
+    <div class="dsr-ranked-footer">
+      <span>Showing <strong>${ranked.length}</strong> DSRs (sorted highest CM → lowest)</span>
+      <span>Net: <strong class="${netDiff >= 0 ? 'txt-up' : 'txt-down'}">${netDiff >= 0 ? '+' : ''}${Math.round(netDiff).toLocaleString()} CTN (${netDiff >= 0 ? '+' : ''}${netPct.toFixed(1)}%)</strong></span>
+    </div>
+  `;
 }
 
 function renderDashDonut(divTotals, timeGone = 0) {
@@ -539,9 +501,9 @@ function renderDashDonut(divTotals, timeGone = 0) {
   if (!svg || !listEl) return;
 
   const divs = [
-    { key: 'BAKERY', label: 'BAKERY (BAK)', color: '#3b82f6' },
-    { key: 'BISCUITS', label: 'BISCUITS (BIS)', color: '#10b981' },
-    { key: 'CONFECTIONERY', label: 'CONFECTIONERY (CONF)', color: '#f59e0b' }
+    { key: 'BAKERY', short: 'BAK', label: 'BAKERY (BAK)', color: '#3b82f6' },
+    { key: 'BISCUITS', short: 'BIS', label: 'BISCUITS (BIS)', color: '#10b981' },
+    { key: 'CONFECTIONERY', short: 'CONF', label: 'CONFECTIONERY (CONF)', color: '#f59e0b' }
   ];
 
   const totalAch = divs.reduce((s, d) => s + (divTotals[d.key]?.ach || 0), 0);
@@ -560,17 +522,26 @@ function renderDashDonut(divTotals, timeGone = 0) {
     svg.innerHTML = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="26"></circle>`;
   } else {
     let offset = 0;
+    const arcLabels = [];
     const arcs = divs.map((d) => {
       const val = divTotals[d.key]?.ach || 0;
       const frac = val / totalAch;
       const len = frac * circ;
       const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${d.color}" stroke-width="26" stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" stroke-linecap="butt"></circle>`;
+      if (len >= 22) {
+        const midAngle = ((offset + len / 2) / circ) * 2 * Math.PI;
+        const tx = cx + r * Math.cos(midAngle);
+        const ty = cy + r * Math.sin(midAngle);
+        const deg = (midAngle * 180) / Math.PI;
+        const fontSize = len < 42 ? 8.5 : 10.5;
+        arcLabels.push(`<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" transform="rotate(${(deg + 90).toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)})" fill="#ffffff" font-size="${fontSize}" font-weight="800" text-anchor="middle" dominant-baseline="central" letter-spacing="0.4" style="paint-order:stroke;stroke:rgba(15,23,42,0.35);stroke-width:2px;pointer-events:none;">${d.short}</text>`);
+      }
       offset += len;
       return seg;
     }).join('');
     svg.innerHTML = `
       <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="26"></circle>
-      <g class="donut-spin-ring">${arcs}</g>
+      <g class="donut-spin-ring">${arcs}${arcLabels.join('')}</g>
     `;
   }
 
@@ -602,8 +573,17 @@ function renderDashboard() {
   const remainingDays = Math.max(1, workingDays - dayPassed);
   const timeGone = workingDays > 0 ? dayPassed / workingDays : 0;
 
-  if ($('dashTimeMeta')) {
-    $('dashTimeMeta').textContent = `Time Gone: ${fmtPct(timeGone, 1)} (${dayPassed} / ${workingDays} Days)`;
+  {
+    const clampedPct = Math.max(0, Math.min(1, timeGone));
+    const circ = 2 * Math.PI * 42; // 263.89
+    const arcEl = $('dashTimeArc');
+    if (arcEl) {
+      arcEl.setAttribute('stroke-dasharray', circ.toFixed(2));
+      arcEl.setAttribute('stroke-dashoffset', (circ * (1 - clampedPct)).toFixed(2));
+    }
+    if ($('dashTimePct')) $('dashTimePct').textContent = fmtPct(clampedPct, 1);
+    if ($('dashTimeDays')) $('dashTimeDays').textContent = `${dayPassed}/${workingDays} Days`;
+    if ($('dashTimeMeta')) $('dashTimeMeta').title = `Time Gone: ${fmtPct(clampedPct, 1)} (${dayPassed} / ${workingDays} Days)`;
   }
 
   const tsoFilter = $('dashTsoFilter')?.value || 'ALL TSO';
@@ -647,8 +627,10 @@ function renderDashboard() {
   // Top 10 Brands Map (matches Brand Tracker logic)
   const brandMap = {};
   const ensureBrand = (b) => {
-    if (!brandMap[b]) brandMap[b] = { brand: b, totalTgt: 0, mtdAch: 0, prodShops: 0 };
-    return brandMap[b];
+    const clean = String(b || '').trim();
+    const key = clean.toUpperCase();
+    if (!brandMap[key]) brandMap[key] = { brand: clean, totalTgt: 0, mtdAch: 0, prodShops: 0, shopSet: new Set() };
+    return brandMap[key];
   };
 
   for (const r of targetRows) {
@@ -708,7 +690,9 @@ function renderDashboard() {
         ensureDsr(mapped).cmActual += r.qtyCtn || 0;
       }
       if (r.pop && (r.qtyCtn || 0) > 0) {
-        activeShopSet.add(`${cleanZeroDsrName(mapped)}|${standardizePop(r.pop)}`);
+        const popKey = `${cleanZeroDsrName(mapped)}|${standardizePop(r.pop)}`;
+        activeShopSet.add(popKey);
+        if (r.brand) ensureBrand(r.brand).shopSet.add(popKey);
       }
     } else if (lmExplicitCount === 0 && lmYm && r.fullDate.startsWith(lmYm)) {
       lmSalesTotal += r.qtyCtn || 0;
@@ -764,6 +748,27 @@ function renderDashboard() {
   if ($('dashKpiGrowthSub')) $('dashKpiGrowthSub').textContent = `CM MTD: ${fmtInt(cmMtd)} | LM: ${fmtInt(lmSalesTotal)}`;
   if ($('dashKpiCoverage')) $('dashKpiCoverage').textContent = fmtPct(coverageRatio, 1);
   if ($('dashKpiCoverageSub')) $('dashKpiCoverageSub').textContent = `${fmtInt(purchasedShopsCount)} / ${fmtInt(totalShopsCount)} Shops`;
+  const zeroHeroCount = Math.max(0, totalShopsCount - purchasedShopsCount);
+  if ($('dashHeroZeroVal')) $('dashHeroZeroVal').textContent = `${fmtInt(zeroHeroCount)} Shops`;
+  if ($('dashHeroZeroSub')) $('dashHeroZeroSub').textContent = `${fmtInt(purchasedShopsCount)} billed / ${fmtInt(totalShopsCount)} total`;
+  {
+    const stkRows = state.bookingData?.stockDataRows || [];
+    let stkCtn = 0;
+    const stkSkuSet = new Set();
+    for (let i = 0; i < stkRows.length; i++) {
+      const sr = stkRows[i];
+      stkCtn += Number(sr.ctn) || 0;
+      const sc = String(sr.skuCode || '').trim();
+      if (sc) stkSkuSet.add(sc);
+    }
+    if ($('dashHeroStockVal')) $('dashHeroStockVal').textContent = `${fmtInt(stkCtn)} CTN`;
+    if ($('dashHeroStockSub')) $('dashHeroStockSub').textContent = `${fmtInt(stkSkuSet.size)} Active SKUs`;
+  }
+  if (!window.__dashHeroCardsBound) {
+    window.__dashHeroCardsBound = true;
+    $('btnDashHeroZero')?.addEventListener('click', () => document.querySelector('.tab-btn[data-tab="zeropurchase"]')?.click());
+    $('btnDashHeroStock')?.addEventListener('click', () => document.querySelector('.tab-btn[data-tab="stockreport"]')?.click());
+  }
 
   // Finalize Divisions for Donut
   if (useFallback) {
@@ -799,7 +804,11 @@ function renderDashboard() {
     .map((b) => ({
       ...b,
       achPct: b.totalTgt > 0 ? b.mtdAch / b.totalTgt : 0,
-      uniqueCoverage: totalOutletsProdSum > 0 ? b.prodShops / totalOutletsProdSum : 0
+      uniqueCoverage: (() => {
+        const num = b.prodShops > 0 ? b.prodShops : (b.shopSet ? b.shopSet.size : 0);
+        const den = totalOutletsProdSum > 0 ? totalOutletsProdSum : totalShopsCount;
+        return den > 0 ? num / den : 0;
+      })()
     }))
     .sort((a, b) => b.mtdAch - a.mtdAch || b.totalTgt - a.totalTgt)
     .slice(0, 10);
@@ -1040,15 +1049,19 @@ function syncDsrDateInputsFromData() {
   const toInp = $('dsrToDate');
   if (!fromInp || !toInp) return;
 
+  // Ensure no HTML min/max lock restricts manual date selection
+  fromInp.removeAttribute('max');
+  toInp.removeAttribute('max');
+
   const cutoffDate = getPrevWorkingDateKey();
   const salesDump = state.bookingData?.salesDumpRows || [];
   if (!state.dsrDateInitialized || !fromInp.value || !toInp.value) {
     if (salesDump.length > 0) {
-      // Only consider completed sales up to previous working day (never Today Exe / future!)
+      // Default to latest date available in Sales Dump (no lock against today/30th)
       let maxD = '';
       for (const r of salesDump) {
         const fd = String(r.fullDate || '').slice(0, 10);
-        if (fd && fd <= cutoffDate && fd > maxD) maxD = fd;
+        if (fd && fd > maxD) maxD = fd;
       }
       if (!maxD) maxD = cutoffDate;
       const latestYm = maxD.slice(0, 7);
@@ -1059,9 +1072,6 @@ function syncDsrDateInputsFromData() {
       toInp.value = cutoffDate;
     }
     state.dsrDateInitialized = true;
-  } else if (toInp.value > cutoffDate) {
-    // Prevent Sales Dump auto-sync from pushing TO DATE into Today Exe / future
-    toInp.value = cutoffDate;
   }
 }
 
@@ -1657,63 +1667,108 @@ function renderZeroPurchaseReport() {
 
   const outletRows = state.bookingData.outletRows || [];
   const salesDumpRows = state.bookingData.salesDumpRows || [];
+  const importedStamp = state.bookingData.importedAt || '';
+  const zpCache = window.__zpAggCache;
+  let activeShopSet, brandSetMap, allBrandsSet, allShops, dsrSummary;
+  if (
+    zpCache &&
+    zpCache.outletRef === outletRows &&
+    zpCache.salesRef === salesDumpRows &&
+    zpCache.outletLen === outletRows.length &&
+    zpCache.salesLen === salesDumpRows.length &&
+    zpCache.importedStamp === importedStamp
+  ) {
+    activeShopSet = zpCache.activeShopSet;
+    brandSetMap = zpCache.brandSetMap;
+    allBrandsSet = zpCache.allBrandsSet;
+    allShops = zpCache.allShops;
+    dsrSummary = zpCache.dsrSummary;
+  } else {
+    activeShopSet = new Set();
+    brandSetMap = {};
+    allBrandsSet = new Set();
+    const dsrNameCache = new Map();
+    const popCodeCache = new Map();
+    const fastPop = (val) => {
+      const k = String(val || '');
+      let c = popCodeCache.get(k);
+      if (c === undefined) { c = standardizePop(k); popCodeCache.set(k, c); }
+      return c;
+    };
 
-  const activeShopSet = new Set();
-  const brandSetMap = {};
-  const allBrandsSet = new Set();
-
-  for (const r of salesDumpRows) {
-    if ((r.qtyCtn || 0) <= 0) continue;
-    const cleanCode = standardizePop(r.pop);
-    if (!cleanCode) continue;
-    const rawSaleUpper = String(r.dsr || '').trim().toUpperCase();
-    const mappedSaleDsr = rawSaleUpper === 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)'
-      ? 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)'
-      : (mapHistoricalDsrName(r.dsr, r.division) || r.dsr);
-    const saleDsrName = cleanZeroDsrName(mappedSaleDsr) || 'Unassigned';
-    const saleKey = `${saleDsrName}|${cleanCode}`;
-    activeShopSet.add(saleKey);
-    if (r.brand) {
-      const bName = String(r.brand).trim();
-      if (bName) {
-        allBrandsSet.add(bName);
-        if (!brandSetMap[saleKey]) brandSetMap[saleKey] = new Set();
-        brandSetMap[saleKey].add(bName);
+    for (let i = 0; i < salesDumpRows.length; i++) {
+      const r = salesDumpRows[i];
+      if ((r.qtyCtn || 0) <= 0) continue;
+      const cleanCode = fastPop(r.pop);
+      if (!cleanCode) continue;
+      const cacheKey = `${r.dsr || ''}|${r.division || ''}`;
+      let saleDsrName = dsrNameCache.get(cacheKey);
+      if (saleDsrName === undefined) {
+        const rawSaleUpper = String(r.dsr || '').trim().toUpperCase();
+        const mappedSaleDsr = rawSaleUpper === 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)'
+          ? 'OB10-ZIA-UL-HAQ-MERGE-T/W-(A)'
+          : (mapHistoricalDsrName(r.dsr, r.division) || r.dsr);
+        saleDsrName = cleanZeroDsrName(mappedSaleDsr) || 'Unassigned';
+        dsrNameCache.set(cacheKey, saleDsrName);
+      }
+      const saleKey = `${saleDsrName}|${cleanCode}`;
+      activeShopSet.add(saleKey);
+      if (r.brand) {
+        const bName = String(r.brand).trim();
+        if (bName) {
+          allBrandsSet.add(bName);
+          let bSet = brandSetMap[saleKey];
+          if (!bSet) { bSet = new Set(); brandSetMap[saleKey] = bSet; }
+          bSet.add(bName);
+        }
       }
     }
-  }
 
-  const popSeen = new Set();
-  const allShops = [];
-  const dsrSummary = {};
+    const popSeen = new Set();
+    allShops = [];
+    dsrSummary = {};
+    for (let i = 0; i < outletRows.length; i++) {
+      const r = outletRows[i];
+      const rawCode = String(r.popCode || r.popLongCode || '').trim();
+      const cleanCode = fastPop(rawCode);
+      const dsrName = cleanZeroDsrName(r.dsr) || 'Unassigned';
+      const dsrPopKey = `${dsrName}|${cleanCode}`;
+      if (!cleanCode || popSeen.has(dsrPopKey)) continue;
+      popSeen.add(dsrPopKey);
+      const isPurchased = activeShopSet.has(dsrPopKey);
+      const bSet = brandSetMap[dsrPopKey];
+      const activeBrands = bSet ? bSet.size : 0;
 
-  for (const r of outletRows) {
-    const rawCode = String(r.popCode || r.popLongCode || '').trim();
-    const cleanCode = standardizePop(rawCode);
-    const dsrName = cleanZeroDsrName(r.dsr) || 'Unassigned';
-    const dsrPopKey = `${dsrName}|${cleanCode}`;
-    if (!cleanCode || popSeen.has(dsrPopKey)) continue;
-    popSeen.add(dsrPopKey);
-    const isPurchased = activeShopSet.has(dsrPopKey);
-    const activeBrands = brandSetMap[dsrPopKey] ? brandSetMap[dsrPopKey].size : 0;
+      if (!dsrSummary[dsrName]) {
+        dsrSummary[dsrName] = { dsrName, total: 0, purchased: 0, zero: 0 };
+      }
+      dsrSummary[dsrName].total += 1;
+      if (isPurchased) dsrSummary[dsrName].purchased += 1;
+      else dsrSummary[dsrName].zero += 1;
 
-    if (!dsrSummary[dsrName]) {
-      dsrSummary[dsrName] = { dsrName, total: 0, purchased: 0, zero: 0 };
+      allShops.push({
+        dsrPopKey,
+        rawCode,
+        popName: r.popName || '',
+        dsrName,
+        section: String(r.section || '').trim(),
+        status: isPurchased ? 'Purchased' : 'Zero Purchase',
+        isPurchased,
+        activeBrands
+      });
     }
-    dsrSummary[dsrName].total += 1;
-    if (isPurchased) dsrSummary[dsrName].purchased += 1;
-    else dsrSummary[dsrName].zero += 1;
-
-    allShops.push({
-      dsrPopKey,
-      rawCode,
-      popName: r.popName || '',
-      dsrName,
-      section: String(r.section || '').trim(),
-      status: isPurchased ? 'Purchased' : 'Zero Purchase',
-      isPurchased,
-      activeBrands
-    });
+    window.__zpAggCache = {
+      outletRef: outletRows,
+      salesRef: salesDumpRows,
+      outletLen: outletRows.length,
+      salesLen: salesDumpRows.length,
+      importedStamp,
+      activeShopSet,
+      brandSetMap,
+      allBrandsSet,
+      allShops,
+      dsrSummary
+    };
   }
 
   // Populate DSR dropdown
@@ -1850,7 +1905,7 @@ function renderZeroPurchaseReport() {
       </tr>
     `;
 
-    const maxDisplay = targetBrands.length > 5 ? 500 : 1500;
+    const maxDisplay = targetBrands.length > 5 ? 200 : 400;
     const displayRows = sortedBrandRows.slice(0, maxDisplay);
 
     if (displayRows.length === 0) {
@@ -1924,7 +1979,8 @@ function renderZeroPurchaseReport() {
     return;
   }
 
-  const displayRows = filtered.slice(0, 1500);
+  const maxOverallDisplay = 350;
+  const displayRows = filtered.slice(0, maxOverallDisplay);
   $('zeroShopBody').innerHTML = displayRows.length === 0
     ? '<tr><td colspan="6" class="left">No matching shops found.</td></tr>'
     : displayRows.map((s) => `
@@ -1944,7 +2000,7 @@ function renderZeroPurchaseReport() {
   $('zeroShopFoot').innerHTML = `
     <tr>
       <td class="left">GRAND TOTAL</td>
-      <td class="left">Visible: ${filtered.length.toLocaleString()}${filtered.length > 1500 ? ' (showing 1,500)' : ''}</td>
+      <td class="left">Visible: ${filtered.length.toLocaleString()}${filtered.length > maxOverallDisplay ? ` (showing top ${maxOverallDisplay} — filter se narrow karein)` : ''}</td>
       <td></td>
       <td></td>
       <td style="text-align: center;">Pur: ${visPurchased.toLocaleString()} | Zero: ${visZero.toLocaleString()}</td>
@@ -3337,7 +3393,7 @@ function initEvents() {
       $(`tab-${btn.dataset.tab}`).classList.add('active');
       if (btn.dataset.tab === 'dashboard') renderDashboard();
       if (btn.dataset.tab === 'dsr') renderDsrLeaderboard();
-      if (btn.dataset.tab === 'zeropurchase') renderZeroPurchaseReport();
+      if (btn.dataset.tab === 'zeropurchase') requestAnimationFrame(() => renderZeroPurchaseReport());
       if (btn.dataset.tab === 'kpi') renderKpiReport();
       if (btn.dataset.tab === 'todayplan') renderTodayPlan();
       if (btn.dataset.tab === 'stockreport') renderStockReport();
@@ -3508,7 +3564,8 @@ function initEvents() {
     state.zeroSort = e.target.value || 'default';
     renderZeroPurchaseReport();
   });
-  $('zeroSearchInput')?.addEventListener('input', renderZeroPurchaseReport);
+  let __zpSearchTimer = null;
+  $('zeroSearchInput')?.addEventListener('input', () => { clearTimeout(__zpSearchTimer); __zpSearchTimer = setTimeout(renderZeroPurchaseReport, 180); });
   $('btnZeroUploadOutlet')?.addEventListener('click', async () => {
     const res = await window.api.importExcelManual();
     if (res && !res.canceled) applyFetchedData(res);
@@ -6218,6 +6275,176 @@ function buildPsMobileHtmlDocument(rows) {
   .copy-btn.img-btn { background: #0369a1; }
   .copy-btn:active { transform: scale(0.98); }
   .footer-note { text-align: center; font-size: 10px; color: var(--muted); padding-top: 2px; }
+  /* Page Switcher & Offers Page */
+  .page-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 5px;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+  }
+  .page-tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 800;
+    padding: 9px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .page-tab-btn.active {
+    background: linear-gradient(135deg, #1d4ed8 0%, #1e3a8a 100%);
+    color: #fff;
+    box-shadow: 0 3px 10px rgba(30, 58, 138, 0.25);
+  }
+  .page-tab-count {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.09);
+    color: #334155;
+  }
+  .page-tab-btn.active .page-tab-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #fff;
+  }
+  .page-panel { display: flex; flex-direction: column; gap: 10px; }
+  .page-panel.hidden { display: none !important; }
+  .offer-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+  .offer-kpi {
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 8px 6px;
+    text-align: center;
+  }
+  .offer-kpi-lbl {
+    font-size: 9.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--muted);
+    letter-spacing: 0.3px;
+  }
+  .offer-kpi-val {
+    font-size: 16px;
+    font-weight: 900;
+    color: var(--accent);
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  .offer-kpi.ret .offer-kpi-val { color: #b45309; }
+  .offer-kpi.ws .offer-kpi-val { color: #0369a1; }
+  .offer-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .offer-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid #f59e0b;
+    border-radius: 13px;
+    padding: 10px 11px;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+  }
+  .offer-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .offer-meta {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .offer-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text);
+    margin-bottom: 7px;
+    line-height: 1.3;
+  }
+  .offer-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 7px;
+  }
+  .offer-badge {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 4px 8px;
+    border-radius: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .offer-badge.ret {
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+  }
+  .offer-badge.ws {
+    background: #e0f2fe;
+    color: #075985;
+    border: 1px solid #7dd3fc;
+  }
+  .offer-rates-row {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 5px;
+    margin-bottom: 7px;
+  }
+  .offer-rate-mini {
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 7px;
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .offer-rate-mini span { color: var(--muted); font-weight: 700; }
+  .offer-rate-mini b { color: var(--text); font-weight: 800; }
+  .offer-jump-btn {
+    width: 100%;
+    border: 1px solid #bfdbfe;
+    background: #eff6ff;
+    color: #1e3a8a;
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .offer-empty {
+    text-align: center;
+    padding: 24px 12px;
+    font-size: 12.5px;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px dashed var(--border);
+    border-radius: 13px;
+  }
 </style>
 </head>
 <body>
@@ -6232,6 +6459,12 @@ function buildPsMobileHtmlDocument(rows) {
     </div>
   </div>
 
+  <div class="page-tabs" role="tablist">
+    <button type="button" class="page-tab-btn active" id="tabBtnFinder" data-page="finder">💰 Price Finder</button>
+    <button type="button" class="page-tab-btn" id="tabBtnOffers" data-page="offers">🎁 Offers <span class="page-tab-count" id="offersTabCount">0</span></button>
+  </div>
+
+  <div id="psFinderPage" class="page-panel">
   <div class="card">
     <div class="div-pills" id="divPills">
       <button type="button" class="div-pill active" data-div="ALL">ALL</button>
@@ -6330,6 +6563,33 @@ function buildPsMobileHtmlDocument(rows) {
       <button type="button" class="copy-btn text-btn" id="btnCopyQuote">📋 Copy Text</button>
       <button type="button" class="copy-btn img-btn" id="btnCopyImg">📷 Share / Save Image</button>
     </div>
+  </div>
+
+  </div>
+
+  <div id="psOffersPage" class="page-panel hidden">
+    <div class="card">
+      <div class="offer-summary-grid">
+        <div class="offer-kpi"><div class="offer-kpi-lbl">Total Offers</div><div class="offer-kpi-val" id="offKpiTotal">0</div></div>
+        <div class="offer-kpi ret"><div class="offer-kpi-lbl">Retail Schemes</div><div class="offer-kpi-val" id="offKpiRet">0</div></div>
+        <div class="offer-kpi ws"><div class="offer-kpi-lbl">WS Schemes</div><div class="offer-kpi-val" id="offKpiWs">0</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="div-pills" id="offerFilterPills">
+        <button type="button" class="div-pill active" data-off="ALL">ALL OFFERS</button>
+        <button type="button" class="div-pill" data-off="RET">RETAIL</button>
+        <button type="button" class="div-pill" data-off="WS">WHOLESALE</button>
+        <button type="button" class="div-pill" data-off="BAKERY">BAKERY</button>
+        <button type="button" class="div-pill" data-off="BISCUITS">BISCUITS</button>
+        <button type="button" class="div-pill" data-off="CONFECTIONERY">CONF</button>
+      </div>
+      <input id="offerSearchInput" class="search-input" type="search" placeholder="Search offer SKU ya product name..." style="margin-bottom:8px;" />
+      <button type="button" class="copy-btn text-btn" id="btnCopyOffersText" style="width:100%;">📋 Copy Active Offers (WhatsApp)</button>
+    </div>
+
+    <div id="offersList" class="offer-list"></div>
   </div>
 
   <div class="footer-note">Auto-linked with Mayfair Sales Pro Price Structure &bull; Net Margin = (MRP - Net Landing) / MRP</div>
@@ -6692,6 +6952,133 @@ el('btnCopyImg').addEventListener('click', async () => {
     setTimeout(() => { btn.textContent = '📷 Share / Save Image'; }, 1600);
   }, 'image/png');
 });
+
+/* Offers Page Logic */
+let activeOfferFilter = 'ALL';
+let filteredOffers = [];
+
+function getOfferRows() {
+  return PS_DATA.filter((r) => Number(r.retTO || 0) > 0 || Number(r.wsTO || 0) > 0);
+}
+
+function escapeHtmlSafe(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function switchPage(page) {
+  const isOffers = page === 'offers';
+  el('psFinderPage').classList.toggle('hidden', isOffers);
+  el('psOffersPage').classList.toggle('hidden', !isOffers);
+  el('tabBtnFinder').classList.toggle('active', !isOffers);
+  el('tabBtnOffers').classList.toggle('active', isOffers);
+  if (isOffers) renderOffersPage();
+}
+
+function jumpToSkuInFinder(skuCode) {
+  activeDiv = 'ALL';
+  document.querySelectorAll('#divPills .div-pill').forEach((b) => {
+    b.classList.toggle('active', b.dataset.div === 'ALL');
+  });
+  el('searchInput').value = '';
+  populateDropdown();
+  const idx = filteredList.findIndex((r) => String(r.sku) === String(skuCode));
+  if (idx >= 0) {
+    selectedIdx = idx;
+    renderSelectedSku();
+  }
+  switchPage('finder');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function renderOffersPage() {
+  const allOffers = getOfferRows();
+  const retCount = allOffers.filter((r) => Number(r.retTO || 0) > 0).length;
+  const wsCount = allOffers.filter((r) => Number(r.wsTO || 0) > 0).length;
+  el('offersTabCount').textContent = allOffers.length;
+  el('offKpiTotal').textContent = allOffers.length;
+  el('offKpiRet').textContent = retCount;
+  el('offKpiWs').textContent = wsCount;
+
+  const q = (el('offerSearchInput').value || '').trim().toLowerCase();
+  filteredOffers = allOffers.filter((r) => {
+    if (activeOfferFilter === 'RET' && Number(r.retTO || 0) <= 0) return false;
+    if (activeOfferFilter === 'WS' && Number(r.wsTO || 0) <= 0) return false;
+    if (['BAKERY', 'BISCUITS', 'CONFECTIONERY'].includes(activeOfferFilter) && r.div !== activeOfferFilter) return false;
+    if (!q) return true;
+    return String(r.sku || '').toLowerCase().includes(q) ||
+      String(r.desc || '').toLowerCase().includes(q) ||
+      String(r.group || '').toLowerCase().includes(q);
+  });
+
+  const listEl = el('offersList');
+  listEl.innerHTML = '';
+  if (!filteredOffers.length) {
+    listEl.innerHTML = '<div class="offer-empty">Is filter pe koi active scheme / offer nahi mila.</div>';
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  filteredOffers.forEach((item) => {
+    const m = computeMetrics(item);
+    const card = document.createElement('div');
+    card.className = 'offer-card';
+    const badges = [];
+    if (m.retTO > 0) badges.push('<span class="offer-badge ret">Retail Offer: Rs. ' + fmt2(m.retTO) + '</span>');
+    if (m.wsTO > 0) badges.push('<span class="offer-badge ws">WS Offer: Rs. ' + fmt2(m.wsTO) + '</span>');
+    card.innerHTML =
+      '<div class="offer-card-top">' +
+        '<span class="sku-badge">SKU ' + escapeHtmlSafe(item.sku) + '</span>' +
+        '<span class="offer-meta">' + escapeHtmlSafe(item.div) + ' &bull; ' + escapeHtmlSafe(item.group) + '</span>' +
+      '</div>' +
+      '<div class="offer-title">' + escapeHtmlSafe(item.desc) + '</div>' +
+      '<div class="offer-badges" style="margin-bottom:0;">' + badges.join('') + '</div>';
+    card.style.cursor = 'pointer';
+    card.title = 'Tap to open in Price Finder';
+    card.addEventListener('click', () => jumpToSkuInFinder(item.sku));
+    frag.appendChild(card);
+  });
+  listEl.appendChild(frag);
+}
+
+el('tabBtnFinder').addEventListener('click', () => switchPage('finder'));
+el('tabBtnOffers').addEventListener('click', () => switchPage('offers'));
+el('offerFilterPills').addEventListener('click', (e) => {
+  const btn = e.target.closest('.div-pill');
+  if (!btn) return;
+  activeOfferFilter = btn.dataset.off || 'ALL';
+  document.querySelectorAll('#offerFilterPills .div-pill').forEach((b) => b.classList.toggle('active', b === btn));
+  renderOffersPage();
+});
+el('offerSearchInput').addEventListener('input', renderOffersPage);
+el('btnCopyOffersText').addEventListener('click', () => {
+  if (!filteredOffers.length) {
+    alert('Copy karne ke liye koi active offer nahi hai.');
+    return;
+  }
+  const lines = ['*MAYFAIR ACTIVE OFFERS — BR2 KARACHI*', 'Filter: ' + activeOfferFilter + ' (' + filteredOffers.length + ' SKUs)', ''];
+  filteredOffers.forEach((item, i) => {
+    const parts = [];
+    if (Number(item.retTO || 0) > 0) parts.push('RET: Rs. ' + fmt2(item.retTO));
+    if (Number(item.wsTO || 0) > 0) parts.push('WS: Rs. ' + fmt2(item.wsTO));
+    lines.push((i + 1) + '. [' + item.sku + '] ' + item.desc);
+    lines.push('   ' + parts.join(' | '));
+  });
+  const txt = lines.join(String.fromCharCode(10));
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => alert('Offers list copy ho gayi! WhatsApp pe paste karein.')).catch(() => {
+      if (copyTextFallback(txt)) alert('Offers list copy ho gayi!');
+    });
+  } else if (copyTextFallback(txt)) {
+    alert('Offers list copy ho gayi!');
+  }
+});
+
+// Initialize badge count immediately
+el('offersTabCount').textContent = getOfferRows().length;
 
 populateDropdown();
 </script>
@@ -7367,21 +7754,31 @@ async function pushToFirebase(reason = 'Auto Sync') {
   fbIsPushing = true;
   setCloudSyncBadge('syncing', '🔄 Syncing...');
   try {
-    // Freshness guard: never overwrite newer cloud data with stale local cache on background auto-sync
-    if (reason !== 'Manual Push' && reason !== 'Report Update' && reason !== 'APK Report Sync' && reason !== 'Stock Excel Import') {
+    // Strict freshness guard: NEVER overwrite newer cloud data (e.g. from Termux/APK script) with stale local Desktop/Mobile data
+    const isExplicitForcePush = (reason === 'Manual Push' || reason === 'Reset Cash Memo Store' || reason === 'Reset Dump Filters & All Data');
+    if (!isExplicitForcePush) {
+      let cloudMeta = null;
       try {
         const chkRes = await fetch(fbCacheBust(metaUrl));
-        if (chkRes.ok) {
-          const cloudMeta = await chkRes.json();
-          const cloudMs = toEpochMs(cloudMeta?.updatedAt || 0);
-          const localMs = toEpochMs(fbConfig.lastSyncAt || 0);
-          if (cloudMs > 0 && localMs > 0 && cloudMs > localMs && cloudMeta?.clientId !== FB_CLIENT_ID) {
-            fbIsPushing = false;
-            await pullFromFirebase(false);
-            return false;
-          }
+        if (!chkRes.ok) {
+          fbIsPushing = false;
+          setCloudSyncBadge('error', '⚠️ Check Cloud First');
+          return false;
         }
-      } catch (_) {}
+        cloudMeta = await chkRes.json();
+      } catch (_) {
+        fbIsPushing = false;
+        setCloudSyncBadge('error', '⚠️ Offline (Push Skipped)');
+        return false;
+      }
+      const cloudMs = toEpochMs(cloudMeta?.updatedAt || 0);
+      const localMs = toEpochMs(fbConfig.lastSyncAt || 0);
+      if (cloudMs > 0 && cloudMeta?.clientId !== FB_CLIENT_ID && (localMs === 0 || cloudMs > localMs)) {
+        fbIsPushing = false;
+        showToast('⬇️ Cloud par naya data mila — purana local data push nahi kiya gaya.');
+        await pullFromFirebase(true);
+        return false;
+      }
     }
     // Clock-proof version guard: NEVER push stale local Price Structure over a higher ps_live.ver
     const livePs = await pullPriceStructureLiveNode();
@@ -7595,7 +7992,14 @@ async function initFirebaseSync() {
   if (fbConfig.dbUrl) {
     const pulled = await pullFromFirebase(Boolean(window.api?.isMobileWeb));
     if (!pulled && !window.api?.isMobileWeb && Number(fbConfig.lastSyncAt || 0) === 0) {
-      await pushToFirebase('Initial Auto Sync');
+      // Only push initial seed if Firebase meta.json is truly empty (null)
+      try {
+        const chkEmpty = await fetch(fbCacheBust(buildFbEndpoint('meta')));
+        const metaEmpty = chkEmpty.ok ? await chkEmpty.json() : 'SKIP';
+        if (metaEmpty === null) {
+          await pushToFirebase('Initial Auto Sync');
+        }
+      } catch (_) {}
     }
     startFirebaseRealtimeListener();
     setInterval(() => { if (fbConfig.dbUrl && !fbIsApplyingRemote) pullFromFirebase(false); }, 15000);
@@ -7640,11 +8044,19 @@ async function initAutoSchedule() {
 
   window.api.onScheduledAutoSync?.(async (info) => {
     try {
+      let importedNew = false;
       if (window.api?.scanWatchFolder) {
         const res = await window.api.scanWatchFolder();
-        if (res && !res.canceled && res.ok) applyFetchedData(res);
+        if (res && !res.canceled && res.ok) {
+          applyFetchedData(res);
+          importedNew = true;
+        }
       }
-      await pushToFirebase(`Scheduled Sync (${info?.time || 'Auto'})`);
+      if (importedNew) {
+        await pushToFirebase(`Scheduled Sync (${info?.time || 'Auto'})`);
+      } else {
+        await pullFromFirebase(false);
+      }
       pushNotification('info', 'Scheduled Auto-Sync', `Background sync completed at ${info?.time || ''}`);
     } catch {}
   });
@@ -8864,8 +9276,12 @@ async function refreshCashMemoStoreFromDisk(shouldPush = false) {
     syncTrkDropdowns();
     renderDsrTrackingReport();
     renderDsrPerformanceReport();
-    if (shouldPush) {
-      setTimeout(() => { if (fbConfig?.dbUrl && (state.cashMemoStore?.rows?.length || 0) > 0) pushToFirebase('Auto Cash Memo Sync'); }, 1500);
+    if (shouldPush && !fbIsApplyingRemote) {
+      setTimeout(() => {
+        if (!fbIsApplyingRemote && fbConfig?.dbUrl && (state.cashMemoStore?.rows?.length || 0) > 0) {
+          scheduleFirebasePush('Auto Cash Memo Sync');
+        }
+      }, 1500);
     }
   }
 }
@@ -12272,3 +12688,45 @@ function renderSpbActionTracker() {
     ...(topLines.length ? topLines : ['Sab shops on target hain!'])
   ].join('\n');
 }
+
+/* Topbar Center Live Date Badge */
+(function initTopbarDateBadge() {
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  function updateTopbarDate() {
+    const el = document.getElementById('topbarDateText');
+    if (!el) return;
+    const now = new Date();
+    const d = now.getDate();
+    const m = MONTHS[now.getMonth()];
+    const y = now.getFullYear();
+    const w = DAYS[now.getDay()];
+    el.textContent = `${d} ${m} ${y} ${w}`;
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', updateTopbarDate, { once: true });
+  } else {
+    updateTopbarDate();
+  }
+  function updateTopbarClock() {
+    const el = document.getElementById('topbarClockText');
+    if (!el) return;
+    const now = new Date();
+    let h = now.getHours();
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    const hh = String(h).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    el.textContent = `${hh}:${mm}:${ss} ${ampm}`;
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', updateTopbarClock, { once: true });
+  } else {
+    updateTopbarClock();
+  }
+  window.updateTopbarDate = updateTopbarDate;
+  window.updateTopbarClock = updateTopbarClock;
+  setInterval(updateTopbarDate, 60000);
+  setInterval(updateTopbarClock, 1000);
+})();
