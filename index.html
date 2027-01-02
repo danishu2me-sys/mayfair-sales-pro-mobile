@@ -1132,6 +1132,8 @@
             <button id="btnSdvToggleSetup" class="btn btn-secondary btn-sm" type="button">⚙ Drive Setup</button>
             <button id="btnSdvSaveNow" class="btn btn-primary btn-sm" type="button" style="background:#0f766e;">☁ Save Today's Dump Now</button>
             <button id="btnSdvRefreshList" class="btn btn-secondary btn-sm" type="button">↻ Refresh Dates</button>
+            <button id="btnSdvOpenLocal" class="btn btn-secondary btn-sm" type="button" title="G:\My Drive se koi bhi SalesDump_*.json file directly kholein">📂 Open Local JSON</button>
+            <input type="file" id="sdvLocalFileInput" accept=".json,application/json" style="display:none;" />
           </div>
         </div>
 
@@ -1780,8 +1782,8 @@
         <div class="admin-page-shell">
           <div class="admin-page-header">
             <div>
-              <h2 style="margin:0; font-size:18px; display:flex; align-items:center; gap:8px;">🛠️ Admin Studio — Gemini AI Live Builder</h2>
-              <p class="subtitle" style="margin:2px 0 0;">App me live changes karein — Gemini chat style me prompt likhein, preview dekhein aur 1-click me apply ya undo karein</p>
+              <h2 style="margin:0; font-size:18px; display:flex; align-items:center; gap:8px;">🛠️ Admin Panel</h2>
+              <p class="subtitle" style="margin:2px 0 0;">Local Portal Sync, App Updates aur Month-End LM Backup manage karein</p>
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="driveUpdateBadge" style="font-size:11.5px; font-weight:700; color:var(--text-muted);"></span>
@@ -1790,9 +1792,9 @@
             </div>
           </div>
 
-          <div class="admin-workspace-grid">
+          <div class="admin-workspace-grid" style="display:block;">
             <!-- Left: Gemini Chat Workspace -->
-            <div class="admin-chat-card card">
+            <div class="admin-chat-card card" style="display:none;">
               <div id="adminChatMessages" class="admin-chat-messages">
                 <div class="admin-msg admin-msg-ai">
                   <div class="admin-msg-avatar">✨</div>
@@ -1822,8 +1824,8 @@
             </div>
 
             <!-- Right: API Settings & Auto-Backups -->
-            <div class="admin-side-col">
-              <div class="card" style="padding:14px;">
+            <div class="admin-side-col" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; width:100%; max-width:980px;">
+              <div class="card" style="padding:14px; display:none;">
                 <h3 style="margin:0 0 10px; font-size:14px;">🔑 Gemini API &amp; Model</h3>
                 <div style="display:flex; flex-direction:column; gap:8px;">
                   <input id="adminAiApiKey" type="password" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="API Key (AIza... / AQ...)" autocomplete="off" />
@@ -1839,7 +1841,7 @@
               </div>
 
               
-              <div class="card" style="padding:14px;">
+              <div class="card" style="padding:14px; display:none;">
                 <h3 style="margin:0 0 8px; font-size:14px;">🔒 Admin &amp; Portals Password</h3>
                 <div style="display:flex; flex-direction:column; gap:7px;">
                   <input id="adminNewPinInput" type="password" style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="Naya Password (min 4 chars)" autocomplete="off" />
@@ -1849,7 +1851,7 @@
                 </div>
               </div>
 
-              <div class="card" style="padding:14px;">
+              <div class="card" style="padding:14px; display:none;">
                 <h3 style="margin:0 0 8px; font-size:14px;">📱 Mobile App GitHub Push</h3>
                 <div style="display:flex; flex-direction:column; gap:7px;">
                   <input id="adminGhRepo" type="text" style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="owner/repo (e.g. danish/mayfair-mobile)" autocomplete="off" />
@@ -1893,7 +1895,7 @@
                 </div>
               </div>
 
-              <div class="card" style="padding:14px;">
+              <div class="card" style="padding:14px; display:none;">
                 <h3 style="margin:0 0 8px; font-size:14px;">🤖 WhatsApp AI Bot (24/7 DSR Agent)</h3>
                 <div style="display:flex; flex-direction:column; gap:7px;">
                   <input id="adminWaBotUrl" type="text" style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px;" placeholder="Hugging Face URL (e.g. https://xxx.hf.space)" />
@@ -1910,7 +1912,27 @@
               </div>
 
 
-              <div class="card" style="padding:14px; flex:1; display:flex; flex-direction:column; min-height:220px;">
+
+              <div class="card" style="padding:14px; border:1px solid rgba(37,99,235,0.22);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                  <h3 style="margin:0; font-size:14px;">📦 Backup to LM (Month-End)</h3>
+                  <a href="https://drive.google.com/drive/folders/15Gk__Bxjkn70Qx89xZDgOLAgNh34LFqZ" target="_blank" rel="noopener noreferrer" style="font-size:11px; font-weight:700; color:#2563eb; text-decoration:none;">📂 Drive Folder ↗</a>
+                </div>
+                <div style="font-size:11.2px; color:var(--text-muted); margin-bottom:8px; line-height:1.35;">
+                  Saves <b>DSR Leaderboard (both tables)</b>, <b>Zero Purchase</b>, <b>KPI's Report</b> &amp; <b>Brand Tracker</b> into <b>Mayfair Pro LM Backup</b>.
+                </div>
+                <div style="display:flex; flex-direction:column; gap:7px;">
+                  <input id="adminLmBackupMonth" type="month" style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px; font-weight:700;" />
+                  <button id="btnAdminBackupToLm" class="btn btn-sm" type="button" style="width:100%; padding:9px 12px; background:linear-gradient(135deg,#2563eb,#1d4ed8); color:#fff; font-weight:800; border:none; border-radius:8px; cursor:pointer;">📦 Backup to LM</button>
+                  <div style="display:flex; gap:6px;">
+                    <button id="btnAdminExportLmExcel" class="btn btn-secondary btn-sm" type="button" style="flex:1; font-weight:700;">📥 Excel (.xlsx)</button>
+                    <button id="btnAdminViewLmBackups" class="btn btn-secondary btn-sm" type="button" style="flex:1; font-weight:700;">👁️ View Saved</button>
+                  </div>
+                  <div id="adminLmBackupStatus" style="font-size:11.5px; font-weight:700; color:var(--text-muted); line-height:1.35;"></div>
+                </div>
+              </div>
+
+              <div class="card" style="padding:14px; display:none;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                   <h3 style="margin:0; font-size:14px;">⏪ Backups &amp; 1-Click Undo</h3>
                   <button id="btnAdminRefreshBackups" class="btn btn-secondary btn-sm" type="button">🔄</button>
@@ -1923,6 +1945,46 @@
       </section>
 
     </main>
+  </div>
+
+
+  <!-- LM Backup Viewer Modal -->
+  <div id="lmBackupViewerModal" class="modal hidden" style="z-index:9999;">
+    <div class="modal-backdrop" id="lmBackupViewerBackdrop"></div>
+    <div class="modal-card" style="max-width:99vw; width:99vw; height:97vh; max-height:97vh; display:flex; flex-direction:column;">
+      <div class="modal-header">
+        <div>
+          <h3 style="margin:0;">📦 Saved LM Backups (Mayfair Pro LM Backup)</h3>
+          <p class="subtitle" style="margin:2px 0 0;">Saved month-end tables dekhein ya kisi bhi month ki Excel export karein. <a href="https://drive.google.com/drive/folders/15Gk__Bxjkn70Qx89xZDgOLAgNh34LFqZ" target="_blank" rel="noopener noreferrer" style="color:#2563eb;font-weight:700;">Open Drive Folder ↗</a></p>
+        </div>
+        <button id="btnCloseLmBackupViewer" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:10px; overflow:hidden; flex:1;">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <select id="lmViewerMonthSelect" style="padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px; font-weight:700; min-width:170px;"></select>
+          <select id="lmViewerTableSelect" style="padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px; font-weight:700; min-width:205px;">
+            <option value="dsrSummary">DSR Leaderboard — Summary</option>
+            <option value="dsrDivision">DSR Leaderboard — Division</option>
+            <option value="zeroShop">Zero Purchase — Shop Wise</option>
+            <option value="zeroDsr">Zero Purchase — DSR Wise</option>
+            <option value="zeroBrand">Zero Purchase — Brand Wise</option>
+            <option value="kpiReport">KPI's Report</option>
+            <option value="brandTracker">Brand Tracker</option>
+          </select>
+          <select id="lmViewerDsrSelect" style="padding:7px 10px; border-radius:8px; border:1px solid #2563eb; background:var(--bg); color:var(--text); font-size:12px; font-weight:700; min-width:170px; display:none;" title="Filter Brand Tracker by DSR Name">
+            <option value="ALL DSR">DSR: ALL DSR</option>
+          </select>
+          <button id="btnLmViewerExportExcel" class="btn btn-primary btn-sm" type="button">📥 Export All Sheets</button>
+          <button id="btnLmViewerExportTable" class="btn btn-secondary btn-sm" type="button" style="font-weight:700;">📊 Export This Table</button>
+          <button id="btnLmViewerPushDrive" class="btn btn-secondary btn-sm" type="button" style="font-weight:700;">☁️ Save to Drive</button>
+          <span id="lmViewerMeta" style="font-size:11.5px; color:var(--text-muted); font-weight:600;"></span>
+        </div>
+        <div id="lmViewerStatus" style="font-size:11.5px; font-weight:700; color:var(--text-muted); min-height:16px;"></div>
+        <div class="table-wrap" style="flex:1; overflow:auto; border:1px solid var(--border); border-radius:10px;">
+          <table id="lmViewerPreviewTable" style="width:100%; border-collapse:collapse; font-size:11.5px;"></table>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Brand Drill-down Modal -->

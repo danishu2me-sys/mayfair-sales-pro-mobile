@@ -801,15 +801,17 @@ function renderDashboard() {
   // Top 10 Brands Table
   const topBrands = Object.values(brandMap)
     .filter((b) => b.totalTgt > 0 || b.mtdAch > 0)
-    .map((b) => ({
-      ...b,
-      achPct: b.totalTgt > 0 ? b.mtdAch / b.totalTgt : 0,
-      uniqueCoverage: (() => {
-        const num = b.prodShops > 0 ? b.prodShops : (b.shopSet ? b.shopSet.size : 0);
-        const den = totalOutletsProdSum > 0 ? totalOutletsProdSum : totalShopsCount;
-        return den > 0 ? num / den : 0;
-      })()
-    }))
+    .map((b) => {
+      const uniqueShops = b.prodShops > 0 ? b.prodShops : (b.shopSet ? b.shopSet.size : 0);
+      const totalShops = totalShopsCount > 0 ? totalShopsCount : totalOutletsProdSum;
+      return {
+        ...b,
+        achPct: b.totalTgt > 0 ? b.mtdAch / b.totalTgt : 0,
+        totalShops,
+        uniqueShops,
+        uniqueCoverage: totalShops > 0 ? uniqueShops / totalShops : 0
+      };
+    })
     .sort((a, b) => b.mtdAch - a.mtdAch || b.totalTgt - a.totalTgt)
     .slice(0, 10);
 
@@ -818,7 +820,7 @@ function renderDashboard() {
   const tbody = $('dashTopBrandsBody');
   const tfoot = $('dashTopBrandsFoot');
   if (topBrands.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="left">No brand data loaded.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="left">No brand data loaded.</td></tr>';
     tfoot.innerHTML = '';
     return;
   }
@@ -838,6 +840,8 @@ function renderDashboard() {
             <span class="pct-badge ${pctClass(b.achPct)}">${fmtPct(b.achPct, 1)}</span>
           </div>
         </td>
+        <td>${(b.totalShops || 0).toLocaleString()}</td>
+        <td>${(b.uniqueShops || 0).toLocaleString()}</td>
         <td>${fmtPct(b.uniqueCoverage, 1)}</td>
       </tr>
     `;
@@ -846,6 +850,8 @@ function renderDashboard() {
   const topTgtSum = topBrands.reduce((s, b) => s + b.totalTgt, 0);
   const topAchSum = topBrands.reduce((s, b) => s + b.mtdAch, 0);
   const topAchPct = topTgtSum > 0 ? topAchSum / topTgtSum : 0;
+  const topTotalShops = topBrands[0] ? (topBrands[0].totalShops || 0) : 0;
+  const topUniqueSum = topBrands.reduce((s, b) => s + (b.uniqueShops || 0), 0);
   const topCovAvg = topBrands.reduce((s, b) => s + b.uniqueCoverage, 0) / topBrands.length;
 
   tfoot.innerHTML = `
@@ -855,9 +861,35 @@ function renderDashboard() {
       <td>${fmt(topTgtSum)}</td>
       <td>${fmt(topAchSum)}</td>
       <td>${fmtPct(topAchPct, 1)}</td>
+      <td>${topTotalShops.toLocaleString()}</td>
+      <td>${topUniqueSum.toLocaleString()}</td>
       <td>Avg: ${fmtPct(topCovAvg, 1)}</td>
     </tr>
   `;
+}
+
+function computeTotalShopsFromOutlets(allowed) {
+  const outletRows = (state.bookingData && state.bookingData.outletRows) || [];
+  if (outletRows.length) {
+    const seen = new Set();
+    for (let i = 0; i < outletRows.length; i++) {
+      const r = outletRows[i];
+      const rawDsr = String(r.dsr || '').trim();
+      if (allowed && !allowed.has(rawDsr)) continue;
+      const rawCode = String(r.popCode || r.popLongCode || '').trim();
+      const cleanCode = (typeof standardizePop === 'function') ? standardizePop(rawCode) : rawCode;
+      if (!cleanCode) continue;
+      const dsrKey = (typeof cleanZeroDsrName === 'function') ? (cleanZeroDsrName(rawDsr) || rawDsr) : rawDsr;
+      seen.add(`${dsrKey}|${cleanCode}`);
+    }
+    return seen.size;
+  }
+  const dsrOutlets = {};
+  for (const r of (state.bookingData && state.bookingData.prodRows) || []) {
+    if (!r.dsr || (allowed && !allowed.has(r.dsr))) continue;
+    if (r.totalOutlets > 0) dsrOutlets[r.dsr] = Math.max(dsrOutlets[r.dsr] || 0, r.totalOutlets);
+  }
+  return Object.values(dsrOutlets).reduce((a, b) => a + b, 0);
 }
 
 function computeBrandTracker() {
@@ -899,7 +931,7 @@ function computeBrandTracker() {
     item.prodShops += r.productiveShops;
   }
 
-  const totalOutletsSum = Object.values(dsrOutlets).reduce((a, b) => a + b, 0);
+  const totalOutletsSum = computeTotalShopsFromOutlets(allowed);
 
   let rows = Object.values(brandMap)
     .filter((b) => Math.abs(b.totalTgt) > 0.0001 || Math.abs(b.mtdAch) > 0.0001 || Math.abs(b.todayBooking) > 0.0001 || b.prodShops > 0)
@@ -910,7 +942,7 @@ function computeBrandTracker() {
     const todayPct = todayTgt > 0 ? b.todayBooking / todayTgt : 0;
     const perReq = bal / remainingDays;
     const uniqueCoverage = totalOutletsSum > 0 ? b.prodShops / totalOutletsSum : 0;
-    return { ...b, mtdPct, todayTgt, todayPct, bal, perReq, uniqueCoverage };
+    return { ...b, mtdPct, todayTgt, todayPct, bal, perReq, totalShops: totalOutletsSum, uniqueCoverage };
   });
 
   const q = state.searchBrand.trim().toLowerCase();
@@ -956,7 +988,7 @@ function renderBrandTracker() {
   state.currentTotals = totals;
 
   if (!totals) {
-    $('brandTableBody').innerHTML = '<tr><td colspan="10" class="left">No data loaded.</td></tr>';
+    $('brandTableBody').innerHTML = '<tr><td colspan="12" class="left">No data loaded.</td></tr>';
     return;
   }
 
@@ -982,6 +1014,8 @@ function renderBrandTracker() {
       <td><span class="pct-badge ${pctClass(r.todayPct)}">${fmtPct(r.todayPct)}</span></td>
       <td>${fmt(r.bal)}</td>
       <td>${fmt(r.perReq)}</td>
+      <td>${(r.totalShops || 0).toLocaleString()}</td>
+      <td>${(r.prodShops || 0).toLocaleString()}</td>
       <td>${fmtPct(r.uniqueCoverage)}</td>
     </tr>
   `).join('');
@@ -992,37 +1026,246 @@ function renderBrandTracker() {
       <td>${fmt(totals.totalTgt)}</td><td>${fmt(totals.mtdAch)}</td>
       <td>${fmtPct(totals.mtdPct)}</td><td>${fmt(totals.todayTgt)}</td><td>${fmt(totals.todayBooking)}</td>
       <td>${fmtPct(totals.todayPct)}</td><td>${fmt(totals.bal)}</td><td>${fmt(totals.perReq)}</td>
-      <td>${fmtPct(totals.uniqueCoverage)}</td>
+      <td>${(totalOutletsSum || 0).toLocaleString()}</td><td>${(totals.prodShops || 0).toLocaleString()}</td><td>${fmtPct(totals.uniqueCoverage)}</td>
     </tr>
   `;
 
-  tbody.querySelectorAll('tr').forEach((tr) => tr.addEventListener('dblclick', () => openBrandModal(tr.dataset.brand)));
+  tbody.querySelectorAll('tr').forEach((tr) => {
+    const brandName = tr.dataset.brand;
+    const tds = tr.querySelectorAll('td');
+    // Make TOTAL SHOPS (idx 9) and UNIQUE SHOPS (idx 10) clearly clickable for shop drill-down
+    [9, 10].forEach((ci) => {
+      if (tds[ci]) {
+        tds[ci].style.cursor = 'pointer';
+        tds[ci].style.textDecoration = 'underline dotted';
+        tds[ci].style.color = '#1d4ed8';
+        tds[ci].style.fontWeight = '700';
+        tds[ci].title = 'Double-click: view shops where this brand was delivered';
+        tds[ci].addEventListener('dblclick', (ev) => {
+          ev.stopPropagation();
+          openSkuShopsModal(brandName, null);
+        });
+      }
+    });
+    tr.addEventListener('dblclick', () => openBrandModal(brandName));
+  });
 }
 
-function openBrandModal(brand) {
+function openBrandModal(brand, isLmClosing) {
   if (!state.bookingData) return;
   const allowed = getAllowedDSRs(state.selectedTSO, state.selectedDSR);
+  const totalShops = computeTotalShopsFromOutlets(allowed);
+
   const skuMap = {};
+  const skuKeyMap = {};
+  const normKey = (s) => String(s || 'Unknown SKU').trim().toUpperCase().replace(/\s+/g, ' ');
   const ensureSku = (sku) => {
-    const key = sku || 'Unknown SKU';
-    if (!skuMap[key]) skuMap[key] = { sku: key, totalTgt: 0, mtdAch: 0, todayBooking: 0, bills: 0 };
+    const label = String(sku || 'Unknown SKU').trim() || 'Unknown SKU';
+    const nk = normKey(label);
+    const key = skuKeyMap[nk] || label;
+    skuKeyMap[nk] = key;
+    if (!skuMap[key]) skuMap[key] = { sku: key, totalTgt: 0, mtdAch: 0, todayBooking: 0, bills: 0, shopSet: new Set() };
     return skuMap[key];
   };
+  const brandNorm = String(brand || '').trim().toUpperCase();
   for (const r of state.bookingData.targetRows || []) {
-    if (r.brand !== brand || (allowed && !allowed.has(r.dsr))) continue;
+    if (String(r.brand || '').trim().toUpperCase() !== brandNorm || (allowed && !allowed.has(r.dsr))) continue;
     const item = ensureSku(r.sku); item.totalTgt += r.mtdTarget; item.mtdAch += r.mtdSales;
   }
   for (const r of state.bookingData.bookingRows || []) {
-    if (r.brand !== brand || (allowed && !allowed.has(r.dsr))) continue;
+    if (String(r.brand || '').trim().toUpperCase() !== brandNorm || (allowed && !allowed.has(r.dsr))) continue;
     const item = ensureSku(r.sku); item.todayBooking += r.ctn; item.bills += r.bill;
   }
+  for (const r of state.bookingData.salesDumpRows || []) {
+    if (String(r.brand || '').trim().toUpperCase() !== brandNorm || (r.qtyCtn || 0) <= 0) continue;
+    const dsrName = r.dsr || '';
+    if (allowed && !allowed.has(dsrName)) continue;
+    const popClean = (typeof standardizePop === 'function') ? standardizePop(r.pop) : String(r.pop || '').trim();
+    if (!popClean) continue;
+    const item = ensureSku(r.sku);
+    item.shopSet.add(`${dsrName}|${popClean}`);
+  }
   const list = Object.values(skuMap).sort((a, b) => b.totalTgt - a.totalTgt);
+  const hideDaily = !!isLmClosing;
+  const bmHead = $('brandModalHeading');
+  if (bmHead) bmHead.textContent = hideDaily ? 'SKU Breakdown (Month-End Closing Data)' : 'SKU Breakdown (Target vs MTD vs Today Booking)';
+  document.querySelectorAll('#brandModal th.bm-daily-col').forEach((th) => {
+    th.style.display = hideDaily ? 'none' : '';
+  });
   $('modalTitle').textContent = `${brand} — SKU Breakdown`;
-  $('modalSubtitle').textContent = `TSO: ${state.selectedTSO} | DSR: ${state.selectedDSR} | ${list.length} SKUs`;
-  $('modalSkuBody').innerHTML = list.map((s) => `
-    <tr><td class="left">${s.sku}</td><td>${fmt(s.totalTgt)}</td><td>${fmt(s.mtdAch)}</td><td>${fmt(s.todayBooking)}</td><td>${s.bills}</td></tr>
-  `).join('');
+  $('modalSubtitle').textContent = `TSO: ${state.selectedTSO} | DSR: ${state.selectedDSR} | ${list.length} SKUs | Total Shops: ${totalShops.toLocaleString()}`;
+  $('modalSkuBody').innerHTML = list.map((s) => {
+    const uniq = s.shopSet ? s.shopSet.size : 0;
+    const uniqPct = totalShops > 0 ? uniq / totalShops : 0;
+    const escSku = String(s.sku || '').replace(/"/g, '&quot;');
+    const shopCellStyle = 'cursor:pointer;text-decoration:underline dotted;color:#1d4ed8;font-weight:700;';
+    const dailyCells = hideDaily ? '' : `<td>${fmt(s.todayBooking)}</td><td>${s.bills}</td>`;
+    return `<tr data-sku="${escSku}"><td class="left">${s.sku}</td><td>${fmt(s.totalTgt)}</td><td>${fmt(s.mtdAch)}</td>${dailyCells}<td class="sku-shops-trigger" style="${shopCellStyle}" title="Double-click: view shops">${totalShops.toLocaleString()}</td><td class="sku-shops-trigger" style="${shopCellStyle}" title="Double-click: view shops">${uniq.toLocaleString()}</td><td>${fmtPct(uniqPct)}</td></tr>`;
+  }).join('');
+  const _modalTso = state.selectedTSO;
+  const _modalDsr = state.selectedDSR;
+  $('modalSkuBody').querySelectorAll('td.sku-shops-trigger').forEach((td) => {
+    td.addEventListener('dblclick', (ev) => {
+      ev.stopPropagation();
+      const tr = td.closest('tr');
+      const _pT = state.selectedTSO, _pD = state.selectedDSR;
+      try {
+        state.selectedTSO = _modalTso;
+        state.selectedDSR = _modalDsr;
+        openSkuShopsModal(brand, tr ? tr.getAttribute('data-sku') : null);
+      } finally {
+        state.selectedTSO = _pT;
+        state.selectedDSR = _pD;
+      }
+    });
+  });
   $('brandModal').classList.remove('hidden');
+}
+
+let __lastSkuShopRows = [];
+function renderSkuShopsRows(query) {
+  const q = String(query !== undefined ? query : ($('skuShopsSearch')?.value || '')).trim().toLowerCase();
+  const dsrSel = $('skuShopsDsrFilter')?.value || 'ALL';
+  const rows = __lastSkuShopRows.filter((r) => {
+    if (dsrSel !== 'ALL' && String(r.dsr || '').trim().toUpperCase() !== dsrSel.trim().toUpperCase()) return false;
+    if (q && !(
+      r.popCode.toLowerCase().includes(q) ||
+      r.popName.toLowerCase().includes(q) ||
+      r.dsr.toLowerCase().includes(q) ||
+      r.section.toLowerCase().includes(q)
+    )) return false;
+    return true;
+  });
+  const tbody = $('skuShopsBody');
+  const tfoot = $('skuShopsFoot');
+  if (!tbody || !tfoot) return;
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="left" style="padding:16px;font-weight:700;color:var(--text-muted);">Is selection ke liye koi shop purchase nahi mili.</td></tr>';
+    tfoot.innerHTML = '';
+    return;
+  }
+  const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  tbody.innerHTML = rows.map((r) => `
+    <tr>
+      <td class="left" style="font-weight:700;">${esc(r.popCode)}</td>
+      <td class="left">${esc(r.popName)}</td>
+      <td class="left">${esc(r.dsr)}</td>
+      <td class="left">${esc(r.section)}</td>
+      <td>${r.bills.toLocaleString()}</td>
+      <td>${fmt(r.qtyCtn)}</td>
+      <td>${fmt(r.netSale)}</td>
+    </tr>
+  `).join('');
+  const totBills = rows.reduce((a, r) => a + r.bills, 0);
+  const totQty = rows.reduce((a, r) => a + r.qtyCtn, 0);
+  const totVal = rows.reduce((a, r) => a + r.netSale, 0);
+  tfoot.innerHTML = `
+    <tr>
+      <td class="left">TOTAL</td>
+      <td class="left">${rows.length.toLocaleString()} Unique Shops</td>
+      <td></td>
+      <td></td>
+      <td>${totBills.toLocaleString()}</td>
+      <td>${fmt(totQty)}</td>
+      <td>${fmt(totVal)}</td>
+    </tr>
+  `;
+}
+
+function openSkuShopsModal(brand, sku) {
+  if (!state.bookingData) return;
+  const modal = $('skuShopsModal');
+  if (!modal) return;
+  const allowed = getAllowedDSRs(state.selectedTSO, state.selectedDSR);
+  const norm = (s) => String(s || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  const brandNorm = norm(brand);
+  const skuNorm = sku ? norm(sku) : '';
+
+  // Lookup map from outletRows for popName & section
+  const outletMap = new Map();
+  for (const r of state.bookingData.outletRows || []) {
+    const rawCode = String(r.popCode || r.popLongCode || '').trim();
+    const cleanCode = (typeof standardizePop === 'function') ? standardizePop(rawCode) : rawCode;
+    if (!cleanCode) continue;
+    const dsrName = String(r.dsr || '').trim();
+    const info = {
+      popCode: rawCode || cleanCode,
+      popName: String(r.popName || '').trim(),
+      section: String(r.section || '').trim(),
+      dsr: dsrName
+    };
+    if (dsrName && !outletMap.has(`${dsrName}|${cleanCode}`)) outletMap.set(`${dsrName}|${cleanCode}`, info);
+    if (!outletMap.has(cleanCode)) outletMap.set(cleanCode, info);
+  }
+
+  const shopMap = new Map();
+  for (const r of state.bookingData.salesDumpRows || []) {
+    if ((r.qtyCtn || 0) <= 0) continue;
+    if (norm(r.brand) !== brandNorm) continue;
+    if (skuNorm && norm(r.sku) !== skuNorm) continue;
+    const dsrName = String(r.dsr || '').trim();
+    if (allowed && !allowed.has(dsrName)) continue;
+    const rawPop = String(r.pop || '').trim();
+    const cleanCode = (typeof standardizePop === 'function') ? standardizePop(rawPop) : rawPop;
+    if (!cleanCode) continue;
+    const key = `${dsrName}|${cleanCode}`;
+    let entry = shopMap.get(key);
+    if (!entry) {
+      const info = outletMap.get(key) || outletMap.get(cleanCode) || {};
+      entry = {
+        popCode: info.popCode || rawPop || cleanCode,
+        popName: info.popName || String(r.popName || '').trim() || '—',
+        dsr: dsrName || info.dsr || '—',
+        section: info.section || String(r.section || '').trim() || '—',
+        invSet: new Set(),
+        qtyCtn: 0,
+        netSale: 0
+      };
+      shopMap.set(key, entry);
+    }
+    const inv = String(r.invoiceNo || '').trim();
+    if (inv) entry.invSet.add(inv);
+    entry.qtyCtn += Number(r.qtyCtn) || 0;
+    entry.netSale += Number(r.netSale) || 0;
+  }
+
+  __lastSkuShopRows = Array.from(shopMap.values()).map((e) => ({
+    popCode: e.popCode,
+    popName: e.popName,
+    dsr: e.dsr,
+    section: e.section,
+    bills: e.invSet.size || 1,
+    qtyCtn: e.qtyCtn,
+    netSale: e.netSale
+  })).sort((a, b) => b.qtyCtn - a.qtyCtn || a.popName.localeCompare(b.popName));
+
+  $('skuShopsTitle').textContent = sku ? `${sku} — Purchased Shops` : `${brand} — Purchased Shops`;
+  $('skuShopsSubtitle').textContent = `Brand: ${brand} | TSO: ${state.selectedTSO} | DSR: ${state.selectedDSR} | ${__lastSkuShopRows.length.toLocaleString()} Unique Shops`;
+  const dsrFilterEl = $('skuShopsDsrFilter');
+  if (dsrFilterEl) {
+    const dsrs = Array.from(new Set(__lastSkuShopRows.map((r) => String(r.dsr || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+    dsrFilterEl.innerHTML = '<option value="ALL">All DSRs</option>' + dsrs.map((d) => {
+      const sd = d.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      return `<option value="${sd}">${sd}</option>`;
+    }).join('');
+    dsrFilterEl.value = 'ALL';
+  }
+  if ($('skuShopsSearch')) $('skuShopsSearch').value = '';
+  renderSkuShopsRows('');
+  modal.classList.remove('hidden');
+
+  if (!modal.dataset.bound) {
+    modal.dataset.bound = '1';
+    $('btnCloseSkuShops')?.addEventListener('click', () => modal.classList.add('hidden'));
+    $('skuShopsBackdrop')?.addEventListener('click', () => modal.classList.add('hidden'));
+    $('skuShopsDsrFilter')?.addEventListener('change', () => renderSkuShopsRows());
+    $('skuShopsSearch')?.addEventListener('input', (ev) => renderSkuShopsRows(ev.target.value));
+    $('btnExportSkuShops')?.addEventListener('click', () => {
+      if (typeof exportHtmlTableToStyledExcel === 'function') {
+        exportHtmlTableToStyledExcel($('skuShopsTable'), $('btnExportSkuShops'));
+      }
+    });
+  }
 }
 
 function shiftMonthDate(dateStr, deltaMonths) {
@@ -1185,6 +1428,31 @@ function promptNewBrandDivisions() {
 }
 
 function renderDsrLeaderboard() {
+  try {
+    const _mos = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+    const _findMaxYm = (arr) => {
+      let mx = '';
+      for (let i = 0; i < (arr || []).length; i++) {
+        const ym = String(arr[i].fullDate || '').slice(0, 7);
+        if (/^\d{4}-\d{2}$/.test(ym) && ym > mx) mx = ym;
+      }
+      return mx;
+    };
+    const cmYmLive = _findMaxYm(state.bookingData && state.bookingData.salesDumpRows);
+    const lmYmLive = _findMaxYm(state.bookingData && state.bookingData.lmSalesDumpRows);
+    if (cmYmLive) {
+      const ci = parseInt(cmYmLive.split('-')[1], 10);
+      if (ci >= 1 && ci <= 12) {
+        const cmM = _mos[ci - 1];
+        const li = lmYmLive ? parseInt(lmYmLive.split('-')[1], 10) : 0;
+        const lmM = (li >= 1 && li <= 12) ? _mos[li - 1] : _mos[(ci + 10) % 12];
+        if ($('dsrColCmMtd')) $('dsrColCmMtd').textContent = `CM MTD (${cmM})`;
+        if ($('dsrColCmAvg')) $('dsrColCmAvg').textContent = `CM P/Day Avg (${cmM})`;
+        if ($('dsrColLmSales')) $('dsrColLmSales').textContent = `LM Sales (${lmM})`;
+        if ($('dsrColLmAvg')) $('dsrColLmAvg').textContent = `LM P/Day Avg (${lmM})`;
+      }
+    }
+  } catch (_) {}
   if (!state.bookingData) return;
 
   syncDsrDateInputsFromData();
@@ -1771,6 +2039,15 @@ function renderZeroPurchaseReport() {
     };
   }
 
+  // Cache FULL uncapped Zero Purchase dataset for Month-End LM Backup
+  const _allBrandsForCache = Array.from(allBrandsSet).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  state.lastZeroCache = {
+    allShops: allShops.slice(),
+    allBrands: _allBrandsForCache,
+    brandSetMap,
+    dsrSummary
+  };
+
   // Populate DSR dropdown
   const dsrSel = $('zeroDsrFilter');
   const prevDsr = dsrSel.value || 'ALL';
@@ -2342,8 +2619,26 @@ function renderKpiReport() {
     activePeriodLabel = `CM Sales Dump${cmYm ? ` (${cmYm}${rng ? ': ' + rng : ''})` : (rng ? ` (${rng})` : '')}`;
   }
 
+  const _shortMoNames = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+  const _shortMoFromYm = (ym) => {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || '').trim());
+    if (!m) return '';
+    const mi = parseInt(m[2], 10);
+    return (mi >= 1 && mi <= 12) ? _shortMoNames[mi - 1] : '';
+  };
+  const _prevYm = (ym) => {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || '').trim());
+    if (!m) return '';
+    let y = parseInt(m[1], 10), mo = parseInt(m[2], 10) - 1;
+    if (mo < 1) { mo = 12; y -= 1; }
+    return `${y}-${String(mo).padStart(2, '0')}`;
+  };
+  const kpiCmMoLabel = _shortMoFromYm(cmYm) || 'CM';
+  const kpiLmMoLabel = _shortMoFromYm(lmYm || (cmYm ? _prevYm(cmYm) : '')) || 'LM';
+  if ($('kpiColCmSpb')) $('kpiColCmSpb').textContent = `SKU/Bill (${kpiCmMoLabel})`;
+  if ($('kpiColLmSpb')) $('kpiColLmSpb').textContent = `SKU/Bill (${kpiLmMoLabel})`;
   if ($('kpiSubtitle')) {
-    $('kpiSubtitle').textContent = `Outlet List (SHOPDATA) + ${activePeriodLabel} — CM & LM SKU/Bill Comparison`;
+    $('kpiSubtitle').textContent = `Outlet List (SHOPDATA) + ${activePeriodLabel} — ${kpiCmMoLabel} & ${kpiLmMoLabel} SKU/Bill Comparison`;
   }
 
   const divFilter = $('kpiDivisionFilter')?.value || 'ALL';
@@ -2575,7 +2870,7 @@ function renderKpiReport() {
   if ($('kpiRepZero')) $('kpiRepZero').textContent = fmtInt(totZero);
   if ($('kpiRepMeta')) $('kpiRepMeta').textContent = `${activePeriodLabel}: ${matchedRowsCount.toLocaleString()} rows`;
   if ($('kpiRepDropSize')) $('kpiRepDropSize').textContent = fmt(totDropSize, 2);
-  if ($('kpiRepThroughput')) $('kpiRepThroughput').textContent = `Throughput: ${fmt(totThroughput, 2)} | SKU/Bill CM: ${totCmSkuPerBill.toFixed(2)} | LM: ${totLmSkuPerBill.toFixed(2)}`;
+  if ($('kpiRepThroughput')) $('kpiRepThroughput').textContent = `Throughput: ${fmt(totThroughput, 2)} | SKU/Bill ${kpiCmMoLabel}: ${totCmSkuPerBill.toFixed(2)} | ${kpiLmMoLabel}: ${totLmSkuPerBill.toFixed(2)}`;
 
   const tbody = $('kpiReportBody');
   const tfoot = $('kpiReportFoot');
@@ -11863,31 +12158,65 @@ function saveCustomSamplingBrands(list) {
     }
   }
 
+  function applyLoadedDumpPayload(payload, labelName) {
+    loadedRows = enrichRowsWithPopName(Array.isArray(payload?.rows) ? payload.rows : []);
+    loadedColumns = orderColumns(loadedRows);
+    colFilters = {};
+    sortCol = null;
+    sortAsc = true;
+    const { minD, maxD } = getMinMaxDate(loadedRows);
+    if ($('sdvStartDate')) $('sdvStartDate').value = minD;
+    if ($('sdvEndDate')) $('sdvEndDate').value = maxD;
+    renderExcelGrid();
+    setStatus(`Loaded: ${labelName} (${loadedRows.length.toLocaleString()} rows${minD ? ', ' + minD + ' → ' + maxD : ''})${payload?.sourceFile ? ' • ' + payload.sourceFile : ''}`, false);
+  }
+
+  async function loadDriveDumpChunked(cfg, dateStr) {
+    let offset = 0;
+    const chunkLen = 2500000;
+    let totalLen = 0;
+    const parts = [];
+    while (true) {
+      const pct = totalLen > 0 ? Math.min(99, Math.round((offset / totalLen) * 100)) : 0;
+      setStatus(`Loading SalesDump_${dateStr}.json... ${pct > 0 ? pct + '%' : 'starting'}`, false);
+      const res = await fetch(buildGetUrl(cfg.url, { action: 'get_chunk', date: dateStr, offset, len: chunkLen, key: cfg.apiKey || '', _t: Date.now() }));
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error(data?.error || 'Chunk load failed');
+      totalLen = Number(data.totalLength) || 0;
+      parts.push(String(data.chunk || ''));
+      if (data.done || !data.chunk || data.nextOffset <= offset) break;
+      offset = Number(data.nextOffset) || (offset + chunkLen);
+    }
+    return JSON.parse(parts.join(''));
+  }
+
   async function loadDriveDumpByDate(dateStr) {
     const cfg = readCfg();
     if (!cfg.url || !dateStr) return;
     setStatus(`Loading SalesDump_${dateStr}.json...`, false);
     closeFilterPopover();
     try {
-      const res = await fetch(buildGetUrl(cfg.url, { action: 'get', date: dateStr, key: cfg.apiKey || '', _t: Date.now() }));
-      const data = await res.json();
-      if (!data || !data.ok) throw new Error(data?.error || 'File not found');
-      const payload = data.data || {};
-      loadedRows = enrichRowsWithPopName(Array.isArray(payload.rows) ? payload.rows : []);
-      loadedColumns = orderColumns(loadedRows);
-      colFilters = {};
-      sortCol = null;
-      sortAsc = true;
-      const { minD, maxD } = getMinMaxDate(loadedRows);
-      if ($('sdvStartDate')) $('sdvStartDate').value = minD;
-      if ($('sdvEndDate')) $('sdvEndDate').value = maxD;
-      renderExcelGrid();
-      setStatus(`Loaded: SalesDump_${dateStr}.json (${minD} → ${maxD})${payload.sourceFile ? ' • ' + payload.sourceFile : ''}`, false);
+      const meta = (Array.isArray(driveItems) ? driveItems.find((x) => x.date === dateStr) : null);
+      const isLarge = meta && Number(meta.size) > 3500000;
+      let payload = null;
+      if (isLarge) {
+        payload = await loadDriveDumpChunked(cfg, dateStr);
+      } else {
+        try {
+          const res = await fetch(buildGetUrl(cfg.url, { action: 'get', date: dateStr, key: cfg.apiKey || '', _t: Date.now() }));
+          const data = await res.json();
+          if (!data || !data.ok) throw new Error(data?.error || 'File not found');
+          payload = data.data || {};
+        } catch (firstErr) {
+          payload = await loadDriveDumpChunked(cfg, dateStr);
+        }
+      }
+      applyLoadedDumpPayload(payload, `SalesDump_${dateStr}.json`);
     } catch (err) {
       loadedRows = [];
       loadedColumns = [];
       renderExcelGrid();
-      setStatus('Load error: ' + (err.message || err), true);
+      setStatus('Load error: ' + (err.message || err) + ' — "📂 Open Local JSON" se G:\\My Drive file seedha khol sakte hain.', true);
     }
   }
 
@@ -12250,6 +12579,24 @@ function saveCustomSamplingBrands(list) {
       }
     });
     $('btnSdvRefreshList')?.addEventListener('click', refreshDriveDateList);
+    $('btnSdvOpenLocal')?.addEventListener('click', () => {
+      $('sdvLocalFileInput')?.click();
+    });
+    $('sdvLocalFileInput')?.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      setStatus(`Reading ${file.name}...`, false);
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const payload = Array.isArray(parsed) ? { rows: parsed } : (parsed.data && Array.isArray(parsed.data.rows) ? parsed.data : parsed);
+        applyLoadedDumpPayload(payload, file.name);
+      } catch (err) {
+        setStatus('Local JSON error: ' + (err.message || err), true);
+      } finally {
+        e.target.value = '';
+      }
+    });
     $('sdvDateSelect')?.addEventListener('change', (e) => {
       const v = e.target.value;
       if (v) loadDriveDumpByDate(v);
@@ -12729,4 +13076,1844 @@ function renderSpbActionTracker() {
   window.updateTopbarClock = updateTopbarClock;
   setInterval(updateTopbarDate, 60000);
   setInterval(updateTopbarClock, 1000);
+})();
+
+/* === MAYFAIR PRO — LM BACKUP (MONTH-END SNAPSHOT v2) === */
+(function initMayfairLmBackup() {
+  const LM_FOLDER_ID = '15Gk__Bxjkn70Qx89xZDgOLAgNh34LFqZ';
+  const LM_FOLDER_URL = 'https://drive.google.com/drive/folders/' + LM_FOLDER_ID;
+  const LM_LOCAL_KEY = 'mayfair_lm_backups_v1';
+  const SDV_CFG_KEY = 'mayfair_sd_drive_archive_v1';
+  const FB_LM_BASE = 'https://mayfair-sales-pro-default-rtdb.asia-southeast1.firebasedatabase.app/mayfair_sync/rehman_br2_karachi/lm_backups';
+
+  const TABLE_DEFS = [
+    { key: 'dsrSummary', title: 'DSR Leaderboard — Summary', sheet: 'DSR_Summary', id: 'dsrSummaryTable' },
+    { key: 'dsrDivision', title: 'DSR Leaderboard — Division', sheet: 'DSR_Division', id: 'dsrDivisionTable' },
+    { key: 'zeroShop', title: 'Zero Purchase — Shop Wise', sheet: 'Zero_Shops', id: 'zeroShopTable' },
+    { key: 'zeroDsr', title: 'Zero Purchase — DSR Wise', sheet: 'Zero_DSR', id: 'zeroDsrTable' },
+    { key: 'zeroBrand', title: 'Zero Purchase — Brand Wise', sheet: 'Zero_Brand', id: 'zeroBrandTable' },
+    { key: 'kpiReport', title: "KPI's Report", sheet: 'KPI_Report', id: 'kpiReportTable' },
+    { key: 'brandTracker', title: 'Brand Tracker', sheet: 'Brand_Tracker', id: 'brandTable' }
+  ];
+
+  const byId = (id) => document.getElementById(id);
+
+  function defaultMonthKey() {
+    const now = new Date();
+    if (now.getDate() <= 5) {
+      const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      return prev.getFullYear() + '-' + String(prev.getMonth() + 1).padStart(2, '0');
+    }
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  }
+
+  function monthLabelFromKey(mk) {
+    const m = String(mk || '').match(/^(\d{4})-(\d{2})$/);
+    if (!m) return String(mk || '');
+    const names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const idx = Math.max(0, Math.min(11, parseInt(m[2], 10) - 1));
+    return names[idx] + ' ' + m[1];
+  }
+
+  function setStatus(msg, isErr) {
+    const el = byId('adminLmBackupStatus');
+    if (el) {
+      el.textContent = msg;
+      el.style.color = isErr ? '#dc2626' : '#059669';
+    }
+  }
+
+  function setViewerStatus(msg, isErr) {
+    const el = byId('lmViewerStatus');
+    if (el) {
+      el.textContent = msg;
+      el.style.color = isErr ? '#dc2626' : '#059669';
+    }
+  }
+
+  function extractMatrix(tableEl) {
+    if (!tableEl) return { headers: [], rows: [], footer: [] };
+    const cleanText = (cell) => String(cell?.innerText ?? cell?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const theadRows = Array.from(tableEl.querySelectorAll('thead tr'));
+    let headers = [];
+    if (theadRows.length) {
+      // Build 2D header grid honoring rowspan & colspan so multi-row headers (like #dsrDivisionTable) never shift left
+      const grid = [];
+      theadRows.forEach((tr, rIdx) => {
+        if (!grid[rIdx]) grid[rIdx] = [];
+        let cIdx = 0;
+        Array.from(tr.querySelectorAll('th,td')).forEach((cell) => {
+          while (grid[rIdx][cIdx] !== undefined) cIdx++;
+          const txt = cleanText(cell);
+          const cs = Math.max(1, parseInt(cell.getAttribute('colspan') || '1', 10) || 1);
+          const rs = Math.max(1, parseInt(cell.getAttribute('rowspan') || '1', 10) || 1);
+          for (let r = 0; r < rs; r++) {
+            for (let c = 0; c < cs; c++) {
+              if (!grid[rIdx + r]) grid[rIdx + r] = [];
+              grid[rIdx + r][cIdx + c] = txt;
+            }
+          }
+          cIdx += cs;
+        });
+      });
+      const lastRow = grid[grid.length - 1] || [];
+      headers = lastRow.map((val, idx) => {
+        if (val) return val;
+        for (let r = grid.length - 2; r >= 0; r--) {
+          if (grid[r] && grid[r][idx]) return grid[r][idx];
+        }
+        return '';
+      });
+    }
+    const tbodyRows = Array.from(tableEl.querySelectorAll('tbody tr')).map((tr) =>
+      Array.from(tr.querySelectorAll('th,td')).map(cleanText)
+    ).filter((r) => r.some((c) => c !== ''));
+    const tfootRows = Array.from(tableEl.querySelectorAll('tfoot tr')).map((tr) =>
+      Array.from(tr.querySelectorAll('th,td')).map(cleanText)
+    ).filter((r) => r.some((c) => c !== ''));
+    return { headers, rows: tbodyRows, footer: tfootRows };
+  }
+
+  function captureBrandTrackerByDsr() {
+    const out = {};
+    if (typeof computeBrandTracker !== 'function' || typeof state === 'undefined' || !state.bookingData) {
+      return out;
+    }
+    const fmtNum = (n) => (typeof fmt === 'function' ? fmt(n) : (Number(n) || 0).toFixed(2));
+    const fmtP = (n) => (typeof fmtPct === 'function' ? fmtPct(n) : ((Number(n) || 0) * 100).toFixed(1) + '%');
+    const prevTso = state.selectedTSO;
+    const prevDsr = state.selectedDSR;
+    const headers = ['BRAND', 'TOTAL TGT', 'MTD ACH', 'MTD %', 'TODAY TGT', 'TODAY BOOKING', 'TODAY %', 'BAL', 'PER REQ', 'TOTAL SHOPS', 'UNIQUE SHOPS', 'UNIQUE %'];
+    const dsrSet = new Set();
+    try {
+      if (typeof getAllKnownDSRs === 'function') {
+        getAllKnownDSRs().filter(Boolean).forEach((d) => dsrSet.add(String(d).trim()));
+      }
+    } catch (_) {}
+    try {
+      (state.bookingData.targetRows || []).forEach((r) => { if (r && r.dsr) dsrSet.add(String(r.dsr).trim()); });
+      (state.bookingData.bookingRows || []).forEach((r) => { if (r && r.dsr) dsrSet.add(String(r.dsr).trim()); });
+      (state.bookingData.prodRows || []).forEach((r) => { if (r && r.dsr) dsrSet.add(String(r.dsr).trim()); });
+    } catch (_) {}
+    const dsrList = Array.from(dsrSet).filter((d) => d && d !== 'ALL DSR').sort();
+    const targets = ['ALL DSR', ...dsrList];
+
+    try {
+      state.selectedTSO = 'ALL TSO';
+      targets.forEach((dsrName) => {
+        state.selectedDSR = dsrName;
+        const res = computeBrandTracker() || { rows: [], totals: null };
+        const rows = (res.rows || []).map((r) => [
+          String(r.brand || ''),
+          fmtNum(r.totalTgt),
+          fmtNum(r.mtdAch),
+          fmtP(r.mtdPct),
+          fmtNum(r.todayTgt),
+          fmtNum(r.todayBooking),
+          fmtP(r.todayPct),
+          fmtNum(r.bal),
+          fmtNum(r.perReq),
+          String(r.totalShops || res.totalOutletsSum || 0),
+          String(r.prodShops || 0),
+          fmtP(r.uniqueCoverage)
+        ]);
+        const t = res.totals;
+        const footer = t ? [[
+          `Grand Total (${rows.length} Brands)`,
+          fmtNum(t.totalTgt),
+          fmtNum(t.mtdAch),
+          fmtP(t.mtdPct),
+          fmtNum(t.todayTgt),
+          fmtNum(t.todayBooking),
+          fmtP(t.todayPct),
+          fmtNum(t.bal),
+          fmtNum(t.perReq),
+          String(res.totalOutletsSum || 0),
+          String(t.prodShops || 0),
+          fmtP(t.uniqueCoverage)
+        ]] : [];
+        out[dsrName] = { dsrName, headers, rows, footer, rowCount: rows.length };
+      });
+    } catch (_) {
+    } finally {
+      state.selectedTSO = prevTso;
+      state.selectedDSR = prevDsr;
+      try { if (typeof renderBrandTracker === 'function') renderBrandTracker(); } catch (_) {}
+    }
+    return out;
+  }
+
+  function refreshTablesBeforeCapture() {
+    try { if (typeof renderBrandTracker === 'function') renderBrandTracker(); } catch (_) {}
+    try { if (typeof renderDsrLeaderboard === 'function') renderDsrLeaderboard(); } catch (_) {}
+    try { if (typeof renderZeroPurchaseReport === 'function') renderZeroPurchaseReport(); } catch (_) {}
+    try { if (typeof renderKpiReport === 'function') renderKpiReport(); } catch (_) {}
+  }
+
+  function applyFullMonthBookingExeToDsrSummary(dsrTbl, monthKey) {
+    try {
+      if (!dsrTbl || !Array.isArray(dsrTbl.headers) || !Array.isArray(dsrTbl.rows)) return dsrTbl;
+      if (typeof state === 'undefined' || !state.bookingData || !Array.isArray(state.bookingData.orderExeRows)) return dsrTbl;
+      const orderExeRows = state.bookingData.orderExeRows;
+      if (!orderExeRows.length) return dsrTbl;
+
+      const hUp = dsrTbl.headers.map((h) => String(h || '').toUpperCase().replace(/\s+/g, ' ').trim());
+      const iBook = hUp.findIndex((h) => h === 'TODAY BOOKING' || h === 'FULL MONTH BOOKING');
+      const iExe = hUp.findIndex((h) => h === 'YESTERDAY EXE' || h === 'FULL MONTH EXE');
+      const iRtg = hUp.findIndex((h) => h === 'YESTERDAY RTG' || h === 'FULL MONTH RTG');
+      if (iBook === -1 || iExe === -1 || iRtg === -1) return dsrTbl;
+
+      const activeKnownDsrs = [];
+      for (const list of Object.values(state.tsoMapping || {})) {
+        for (const d of (list || [])) {
+          if (typeof HISTORICAL_ALIAS_SET === 'undefined' || !HISTORICAL_ALIAS_SET.has(String(d).toUpperCase())) {
+            activeKnownDsrs.push(d);
+          }
+        }
+      }
+
+      // Detect SheetJS cellDates LMT offset drift where monthKey-01 got parsed as previous month's last day (e.g. 2026-11-30)
+      const [mkY, mkM] = monthKey.split('-').map(Number);
+      const prevDtObj = new Date(Date.UTC(mkY, mkM - 1, 0));
+      const prevLastDay = prevDtObj.toISOString().slice(0, 10);
+      const firstDayKey = `${monthKey}-01`;
+      const monthDateSet = new Set();
+      let hasPrevLastDay = false;
+      for (const r of orderExeRows) {
+        for (const dt of Object.keys((r && r.dates) || {})) {
+          const s = String(dt);
+          if (s.startsWith(monthKey)) monthDateSet.add(s);
+          else if (s === prevLastDay) hasPrevLastDay = true;
+        }
+      }
+      const lastDayOfMonth = new Date(Date.UTC(mkY, mkM, 0)).toISOString().slice(0, 10);
+      const includeShiftedFirstDay = hasPrevLastDay && monthDateSet.size >= 5 && (!monthDateSet.has(firstDayKey) || !monthDateSet.has(lastDayOfMonth));
+
+      const dsrTotals = {};
+      let hasAnyDateInMonth = false;
+      for (const r of orderExeRows) {
+        if (!r || !r.dsr || !r.dates) continue;
+        const dl = String(r.dsr).toLowerCase();
+        if (dl.includes('grand total') || dl === 'total' || dl.endsWith(' total') || dl.includes('rehman enterprises')) continue;
+        const matched = (typeof matchExeDsrName === 'function')
+          ? matchExeDsrName(r.dsr, activeKnownDsrs)
+          : r.dsr;
+        if (!matched) continue;
+        if (!dsrTotals[matched]) dsrTotals[matched] = { ord: 0, del: 0, rtg: 0 };
+        for (const [dt, val] of Object.entries(r.dates)) {
+          const s = String(dt);
+          const inMonth = s.startsWith(monthKey) || (includeShiftedFirstDay && s === prevLastDay);
+          if (!inMonth) continue;
+          hasAnyDateInMonth = true;
+          const o = Number(val?.ordered) || 0;
+          const dlv = Number(val?.delivered) || 0;
+          dsrTotals[matched].ord += o;
+          dsrTotals[matched].del += dlv;
+          dsrTotals[matched].rtg += (o - dlv);
+        }
+      }
+      if (!hasAnyDateInMonth) return dsrTbl;
+
+      const headers = dsrTbl.headers.slice();
+      headers[iBook] = 'FULL MONTH BOOKING';
+      headers[iExe] = 'FULL MONTH EXE';
+      headers[iRtg] = 'FULL MONTH RTG';
+
+      const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+      let grandOrd = 0, grandDel = 0, grandRtg = 0;
+      let grpOrd = 0, grpDel = 0, grpRtg = 0;
+      const rows = dsrTbl.rows.map((r) => {
+        const copy = r.slice();
+        const label = String(copy[0] || '').trim();
+        const labelUp = label.toUpperCase();
+        if (labelUp.startsWith('TOTAL TSE:') || labelUp.startsWith('TOTAL TSM:')) {
+          copy[iBook] = Math.round(grpOrd).toLocaleString();
+          copy[iExe] = Math.round(grpDel).toLocaleString();
+          copy[iRtg] = grpRtg.toFixed(2);
+          grpOrd = 0; grpDel = 0; grpRtg = 0;
+          return copy;
+        }
+        // Match individual DSR row
+        let hit = dsrTotals[label];
+        if (!hit) {
+          const nLab = norm(label);
+          const foundKey = Object.keys(dsrTotals).find((k) => {
+            const nk = norm(k);
+            return nk === nLab || (nk.length > 4 && nLab.includes(nk)) || (nLab.length > 4 && nk.includes(nLab));
+          });
+          if (foundKey) hit = dsrTotals[foundKey];
+        }
+        if (hit) {
+          copy[iBook] = Math.round(hit.ord).toLocaleString();
+          copy[iExe] = Math.round(hit.del).toLocaleString();
+          copy[iRtg] = hit.rtg.toFixed(2);
+          grpOrd += hit.ord;
+          grpDel += hit.del;
+          grpRtg += hit.rtg;
+          grandOrd += hit.ord;
+          grandDel += hit.del;
+          grandRtg += hit.rtg;
+        }
+        return copy;
+      });
+
+      const footer = Array.isArray(dsrTbl.footer) ? dsrTbl.footer.map((r) => {
+        const copy = r.slice();
+        copy[iBook] = Math.round(grandOrd).toLocaleString();
+        copy[iExe] = Math.round(grandDel).toLocaleString();
+        copy[iRtg] = grandRtg.toFixed(2);
+        return copy;
+      }) : dsrTbl.footer;
+
+      const allExeSorted = Array.from(new Set(
+        orderExeRows.flatMap((rr) => Object.keys((rr && rr.dates) || {}))
+      )).sort();
+      const usedCount = Array.from(monthDateSet).length + (includeShiftedFirstDay ? 1 : 0);
+      const outsideDates = allExeSorted.filter((d) => !d.startsWith(monthKey) && !(includeShiftedFirstDay && d === prevLastDay));
+      const exeInfo = allExeSorted.length
+        ? `${allExeSorted[0]}..${allExeSorted[allExeSorted.length - 1]} (${usedCount}/${allExeSorted.length}d)${outsideDates.length ? ' [outside:' + outsideDates.slice(0, 3).join(',') + ']' : ''}`
+        : '';
+      return { ...dsrTbl, headers, rows, footer, exeInfo };
+    } catch (_) {
+      return dsrTbl;
+    }
+  }
+
+  function captureSnapshot(monthKey) {
+    const mk = /^\d{4}-\d{2}$/.test(String(monthKey || '')) ? String(monthKey) : defaultMonthKey();
+    const origDayPassed = (typeof state !== 'undefined' && state.settings) ? state.settings.dayPassed : null;
+    const origWorkingDays = (typeof state !== 'undefined' && state.settings) ? (Math.max(1, Number(state.settings.workingDays) || 27)) : 27;
+    const nowDt = new Date();
+    const currentYm = nowDt.getFullYear() + '-' + String(nowDt.getMonth() + 1).padStart(2, '0');
+    const isPastMonth = mk < currentYm;
+    const bumpedForMonthEnd = origDayPassed !== null && (isPastMonth || Number(origDayPassed) === 0);
+    if (bumpedForMonthEnd) {
+      state.settings.dayPassed = origWorkingDays;
+    }
+    try {
+      refreshTablesBeforeCapture();
+    const tables = {};
+    let totalRows = 0;
+    const prevZeroView = (typeof state !== 'undefined') ? state.zeroView : 'shop';
+    const zDsrEl = byId('zeroDsrFilter');
+    const zBrandEl = byId('zeroBrandFilter');
+    const prevZDsr = zDsrEl ? zDsrEl.value : 'ALL';
+    const prevZBrand = zBrandEl ? zBrandEl.value : 'ALL';
+
+    try {
+      if (typeof state !== 'undefined') state.zeroView = 'shop';
+      if (zDsrEl) zDsrEl.value = 'ALL';
+      if (typeof renderZeroPurchaseReport === 'function') renderZeroPurchaseReport();
+    } catch (_) {}
+
+    TABLE_DEFS.forEach((def) => {
+      if (def.key === 'zeroBrand') return;
+      const m = extractMatrix(byId(def.id));
+      tables[def.key] = {
+        title: def.title,
+        sheet: def.sheet,
+        headers: m.headers,
+        rows: m.rows,
+        footer: m.footer,
+        rowCount: m.rows.length
+      };
+      totalRows += m.rows.length;
+    });
+
+    // Capture FULL uncapped Zero Purchase (ALL shops + ALL brands, no 350/200 DOM cap)
+    try {
+      const zc = (typeof state !== 'undefined') ? state.lastZeroCache : null;
+      if (zc && Array.isArray(zc.allShops) && zc.allShops.length) {
+        const zShops = zc.allShops;
+        const zHeaders = ['POP CODE', 'POP NAME', 'DSR NAME', 'SECTION', 'PURCHASE STATUS', 'ACTIVE BRANDS'];
+        const zRows = zShops.map((s) => [
+          String(s.rawCode || ''),
+          String(s.popName || ''),
+          String(s.dsrName || ''),
+          String(s.section || ''),
+          s.isPurchased ? 'Purchased' : 'Zero Purchase',
+          String(s.activeBrands || 0)
+        ]);
+        const zPur = zShops.filter((s) => s.isPurchased).length;
+        const zZero = zShops.length - zPur;
+        const zActSum = zShops.reduce((acc, s) => acc + (Number(s.activeBrands) || 0), 0);
+        const oldShopLen = tables.zeroShop ? (tables.zeroShop.rowCount || 0) : 0;
+        tables.zeroShop = {
+          title: 'Zero Purchase — Shop Wise',
+          sheet: 'Zero_Shops',
+          headers: zHeaders,
+          rows: zRows,
+          footer: [['GRAND TOTAL', `Shops: ${zShops.length.toLocaleString()}`, '', '', `Pur: ${zPur.toLocaleString()} | Zero: ${zZero.toLocaleString()}`, zActSum.toLocaleString()]],
+          rowCount: zRows.length
+        };
+        totalRows = totalRows - oldShopLen + zRows.length;
+
+        // Also rebuild zeroDsr cleanly from full zc.dsrSummary if available
+        if (zc.dsrSummary && Object.keys(zc.dsrSummary).length) {
+          const dsrArr = Object.values(zc.dsrSummary).sort((a, b) => b.zero - a.zero || String(a.dsrName || '').localeCompare(String(b.dsrName || '')));
+          const oldDsrLen = tables.zeroDsr ? (tables.zeroDsr.rowCount || 0) : 0;
+          const dRows = dsrArr.map((d) => {
+            const rate = d.total > 0 ? ((d.purchased / d.total) * 100).toFixed(1) + '%' : '0.0%';
+            return [String(d.dsrName || ''), String(d.total || 0), String(d.purchased || 0), String(d.zero || 0), rate];
+          });
+          const dRate = zShops.length > 0 ? ((zPur / zShops.length) * 100).toFixed(1) + '%' : '0.0%';
+          tables.zeroDsr = {
+            title: 'Zero Purchase — DSR Wise',
+            sheet: 'Zero_DSR',
+            headers: ['DSR NAME', 'TOTAL SHOPS', 'PURCHASED', 'ZERO SHOPS', 'BUYING RATE %'],
+            rows: dRows,
+            footer: [['TOTAL', String(zShops.length), String(zPur), String(zZero), dRate]],
+            rowCount: dRows.length
+          };
+          totalRows = totalRows - oldDsrLen + dRows.length;
+        }
+
+        // Full uncapped Brand Wise matrix (ALL shops x ALL brands)
+        const bList = Array.isArray(zc.allBrands) ? zc.allBrands : [];
+        const bMap = zc.brandSetMap || {};
+        const bHeaders = ['POP CODE', 'POP NAME', 'DSR NAME', 'SECTION'].concat(bList);
+        const bRows = zShops.map((s) => {
+          const bSet = bMap[s.dsrPopKey];
+          const row = [String(s.rawCode || ''), String(s.popName || ''), String(s.dsrName || ''), String(s.section || '')];
+          for (let bi = 0; bi < bList.length; bi++) {
+            row.push((bSet && bSet.has(bList[bi])) ? 'Purchased' : 'Zero');
+          }
+          return row;
+        });
+        const bFoot = ['GRAND TOTAL', `Shops: ${zShops.length.toLocaleString()}`, '', ''];
+        for (let bi = 0; bi < bList.length; bi++) {
+          let c = 0;
+          for (let si = 0; si < zShops.length; si++) {
+            if (bMap[zShops[si].dsrPopKey]?.has(bList[bi])) c++;
+          }
+          bFoot.push(String(c));
+        }
+        tables.zeroBrand = {
+          title: 'Zero Purchase — Brand Wise',
+          sheet: 'Zero_Brand',
+          headers: bHeaders,
+          rows: bRows,
+          footer: [bFoot],
+          rowCount: bRows.length
+        };
+        totalRows += bRows.length;
+      } else {
+        if (typeof state !== 'undefined') state.zeroView = 'brand';
+        if (zDsrEl) zDsrEl.value = 'ALL';
+        if (zBrandEl) zBrandEl.value = 'ALL';
+        if (typeof renderZeroPurchaseReport === 'function') renderZeroPurchaseReport();
+        const zb = extractMatrix(byId('zeroBrandTable'));
+        tables.zeroBrand = {
+          title: 'Zero Purchase — Brand Wise',
+          sheet: 'Zero_Brand',
+          headers: zb.headers,
+          rows: zb.rows,
+          footer: zb.footer,
+          rowCount: zb.rows.length
+        };
+        totalRows += zb.rows.length;
+      }
+    } catch (_) {
+      tables.zeroBrand = { title: 'Zero Purchase — Brand Wise', sheet: 'Zero_Brand', headers: [], rows: [], footer: [], rowCount: 0 };
+    } finally {
+      try {
+        if (typeof state !== 'undefined') state.zeroView = prevZeroView;
+        if (zDsrEl) zDsrEl.value = prevZDsr;
+        if (zBrandEl) zBrandEl.value = prevZBrand;
+        if (typeof renderZeroPurchaseReport === 'function') renderZeroPurchaseReport();
+      } catch (_) {}
+    }
+    if (tables.dsrSummary) tables.dsrSummary = applyFullMonthBookingExeToDsrSummary(tables.dsrSummary, mk);
+    const brandTrackerByDsr = captureBrandTrackerByDsr();
+    if (brandTrackerByDsr['ALL DSR'] && brandTrackerByDsr['ALL DSR'].rows.length) {
+      tables.brandTracker = {
+        title: 'Brand Tracker',
+        sheet: 'Brand_Tracker',
+        headers: brandTrackerByDsr['ALL DSR'].headers,
+        rows: brandTrackerByDsr['ALL DSR'].rows,
+        footer: brandTrackerByDsr['ALL DSR'].footer,
+        rowCount: brandTrackerByDsr['ALL DSR'].rows.length
+      };
+    }
+    const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '') || !!byId('mobileSplashOverlay');
+    return {
+      monthKey: mk,
+      monthLabel: monthLabelFromKey(mk),
+      savedAt: new Date().toISOString(),
+      source: isMobile ? 'Mobile/APK' : 'Desktop',
+      folderName: 'Mayfair Pro LM Backup',
+      folderId: LM_FOLDER_ID,
+      folderUrl: LM_FOLDER_URL,
+      workingDays: origWorkingDays,
+      totalRows,
+      tables,
+      brandTrackerByDsr
+    };
+    } finally {
+      if (bumpedForMonthEnd && origDayPassed !== null) {
+        state.settings.dayPassed = origDayPassed;
+        try { refreshTablesBeforeCapture(); } catch (_) {}
+      }
+    }
+  }
+
+  function readLocalMap() {
+    try { return JSON.parse(localStorage.getItem(LM_LOCAL_KEY) || '{}') || {}; } catch (_) { return {}; }
+  }
+
+  function saveLocalSnapshot(snap) {
+    try {
+      const map = readLocalMap();
+      map[snap.monthKey] = snap;
+      localStorage.setItem(LM_LOCAL_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function xmlEsc(v) {
+    return String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;')
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+  }
+
+  function isNumericCell(str) {
+    const s = String(str ?? '').trim().replace(/,/g, '');
+    if (!s || /%$/.test(s) || /^0\d+/.test(s)) return false;
+    return /^-?\d+(\.\d+)?$/.test(s);
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { a.remove(); } catch (_) {}
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 2500);
+  }
+
+  function buildRealXlsxUint8Array(snap) {
+    const enc = new TextEncoder();
+    const crcTable = (() => {
+      const t = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        t[i] = c >>> 0;
+      }
+      return t;
+    })();
+    const crc32 = (bytes) => {
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    };
+    const u16 = (v) => [v & 0xFF, (v >>> 8) & 0xFF];
+    const u32 = (v) => [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF];
+
+    const colLetter = (idx) => {
+      let n = idx + 1, s = '';
+      while (n > 0) {
+        const rem = (n - 1) % 26;
+        s = String.fromCharCode(65 + rem) + s;
+        n = Math.floor((n - 1) / 26);
+      }
+      return s;
+    };
+
+    const sheetsData = [];
+    const pushSheet = (name, headers, rows, footer) => {
+      const safeName = String(name || 'Sheet').replace(/[\\\/\?\*\[\]:]/g, '_').slice(0, 31) || 'Sheet';
+      sheetsData.push({ name: safeName, headers: headers || [], rows: rows || [], footer: footer || [] });
+    };
+
+    const metaRows = [
+      ['Month', `${snap.monthLabel} (${snap.monthKey})`],
+      ['Saved At', new Date(snap.savedAt).toLocaleString()],
+      ['Source', snap.source || 'App'],
+      ['Google Drive Folder', LM_FOLDER_URL],
+      ['Total Rows', String(snap.totalRows || 0)]
+    ];
+    TABLE_DEFS.forEach((def) => {
+      const t = (snap.tables && snap.tables[def.key]) || {};
+      metaRows.push([def.title, String((t.rows || []).length)]);
+    });
+    pushSheet('Summary', ['Field', 'Value'], metaRows, []);
+
+    TABLE_DEFS.forEach((def) => {
+      const t = def.key === 'dsrSummary'
+        ? (repairDsrSummaryIfZero(snap) || { headers: [], rows: [], footer: [] })
+        : ((snap.tables && snap.tables[def.key]) || { headers: [], rows: [], footer: [] });
+      pushSheet(def.sheet, t.headers || [], t.rows || [], t.footer || []);
+    });
+
+    const byDsr = snap.brandTrackerByDsr || {};
+    const dsrNames = Object.keys(byDsr).filter((k) => k !== 'ALL DSR').sort();
+    if (dsrNames.length) {
+      const baseHdr = (byDsr['ALL DSR'] && byDsr['ALL DSR'].headers) ||
+        (byDsr[dsrNames[0]] && byDsr[dsrNames[0]].headers) || [];
+      const allDsrRows = [];
+      dsrNames.forEach((d) => {
+        const dt = byDsr[d];
+        if (!dt || !Array.isArray(dt.rows)) return;
+        dt.rows.forEach((r) => allDsrRows.push([dt.dsrName || d, ...r]));
+      });
+      if (allDsrRows.length) pushSheet('Brand_By_DSR', ['DSR NAME', ...baseHdr], allDsrRows, []);
+    }
+
+    const buildSheetXml = (sh) => {
+      const rowsXml = [];
+      let rNum = 1;
+      const emitRow = (cells, styleId) => {
+        const cXml = (cells || []).map((val, cIdx) => {
+          const ref = colLetter(cIdx) + rNum;
+          const str = String(val ?? '');
+          if (styleId !== 1 && isNumericCell(str)) {
+            return `<c r="${ref}" s="${styleId}"><v>${str.replace(/,/g, '')}</v></c>`;
+          }
+          return `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${xmlEsc(str)}</t></is></c>`;
+        }).join('');
+        rowsXml.push(`<row r="${rNum}">${cXml}</row>`);
+        rNum++;
+      };
+      if (sh.headers.length) emitRow(sh.headers, 1);
+      sh.rows.forEach((r, idx) => emitRow(r, idx % 2 === 1 ? 3 : 2));
+      sh.footer.forEach((f) => emitRow(f, 4));
+      if (!rowsXml.length) emitRow(['No data'], 2);
+
+      const maxCols = Math.max(sh.headers.length, sh.rows.reduce((m, r) => Math.max(m, r.length), 0), 1);
+      const colsXml = '<cols>' + Array.from({ length: maxCols }, (_, i) =>
+        `<col min="${i + 1}" max="${i + 1}" width="${i === 0 ? 28 : (i === 1 ? 18 : 14)}" customWidth="1"/>`
+      ).join('') + '</cols>';
+
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${colsXml}<sheetData>${rowsXml.join('')}</sheetData></worksheet>`;
+    };
+
+    const files = [];
+    files.push({
+      name: '[Content_Types].xml',
+      data: enc.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+${sheetsData.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}
+</Types>`)
+    });
+    files.push({
+      name: '_rels/.rels',
+      data: enc.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`)
+    });
+    files.push({
+      name: 'xl/workbook.xml',
+      data: enc.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets>${sheetsData.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>
+</workbook>`)
+    });
+    files.push({
+      name: 'xl/_rels/workbook.xml.rels',
+      data: enc.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+${sheetsData.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}
+<Relationship Id="rId${sheetsData.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`)
+    });
+    files.push({
+      name: 'xl/styles.xml',
+      data: enc.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="3">
+<font><sz val="10"/><name val="Calibri"/><color rgb="FF0F172A"/></font>
+<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>
+<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>
+</fonts>
+<fills count="5">
+<fill><patternFill patternType="none"/></fill>
+<fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF1E3A8A"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF0F172A"/></patternFill></fill>
+</fills>
+<borders count="2">
+<border><left/><right/><top/><bottom/><diagonal/></border>
+<border><left/><right/><top/><bottom style="thin"><color rgb="FFE2E8F0"/></bottom><diagonal/></border>
+</borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="5">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>
+<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1"/>
+<xf numFmtId="0" fontId="2" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+</cellXfs>
+</styleSheet>`)
+    });
+    sheetsData.forEach((sh, i) => {
+      files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: enc.encode(buildSheetXml(sh)) });
+    });
+
+    // Build uncompressed ZIP (method 0 = STORE)
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    files.forEach((f) => {
+      const nameBytes = enc.encode(f.name);
+      const data = f.data;
+      const crc = crc32(data);
+      const lfh = new Uint8Array([
+        0x50, 0x4B, 0x03, 0x04, ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
+        ...u32(crc), ...u32(data.length), ...u32(data.length),
+        ...u16(nameBytes.length), ...u16(0)
+      ]);
+      parts.push(lfh, nameBytes, data);
+      const cdh = new Uint8Array([
+        0x50, 0x4B, 0x01, 0x02, ...u16(20), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
+        ...u32(crc), ...u32(data.length), ...u32(data.length),
+        ...u16(nameBytes.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
+        ...u32(0), ...u32(offset)
+      ]);
+      central.push(cdh, nameBytes);
+      offset += lfh.length + nameBytes.length + data.length;
+    });
+    const cdStart = offset;
+    let cdSize = 0;
+    central.forEach((b) => { parts.push(b); cdSize += b.length; });
+    parts.push(new Uint8Array([
+      0x50, 0x4B, 0x05, 0x06, ...u16(0), ...u16(0),
+      ...u16(files.length), ...u16(files.length),
+      ...u32(cdSize), ...u32(cdStart), ...u16(0)
+    ]));
+
+    const totalLen = parts.reduce((s, p) => s + p.length, 0);
+    const out = new Uint8Array(totalLen);
+    let pos = 0;
+    parts.forEach((p) => { out.set(p, pos); pos += p.length; });
+    return out;
+  }
+
+  function buildSpreadsheetMlWorkbook(snap) {
+    const sheets = [];
+    const pushSheet = (name, headers, rows, footer) => {
+      const safeName = String(name || 'Sheet').replace(/[\\\/\?\*\[\]:]/g, '_').slice(0, 31);
+      const xmlRows = [];
+      if (headers && headers.length) {
+        xmlRows.push('<Row ss:Height="24">' + headers.map((h) =>
+          `<Cell ss:StyleID="hdr"><Data ss:Type="String">${xmlEsc(h)}</Data></Cell>`
+        ).join('') + '</Row>');
+      }
+      (rows || []).forEach((r, idx) => {
+        const st = idx % 2 === 1 ? 'alt' : 'row';
+        xmlRows.push('<Row>' + r.map((c) => {
+          const val = String(c ?? '');
+          if (isNumericCell(val)) {
+            return `<Cell ss:StyleID="${st}"><Data ss:Type="Number">${val.replace(/,/g, '')}</Data></Cell>`;
+          }
+          return `<Cell ss:StyleID="${st}"><Data ss:Type="String">${xmlEsc(val)}</Data></Cell>`;
+        }).join('') + '</Row>');
+      });
+      (footer || []).forEach((f) => {
+        xmlRows.push('<Row ss:Height="22">' + f.map((c) => {
+          const val = String(c ?? '');
+          if (isNumericCell(val)) {
+            return `<Cell ss:StyleID="tot"><Data ss:Type="Number">${val.replace(/,/g, '')}</Data></Cell>`;
+          }
+          return `<Cell ss:StyleID="tot"><Data ss:Type="String">${xmlEsc(val)}</Data></Cell>`;
+        }).join('') + '</Row>');
+      });
+      const colCount = Math.max(
+        headers ? headers.length : 0,
+        (rows || []).reduce((m, r) => Math.max(m, r.length), 0),
+        1
+      );
+      const colsXml = Array.from({ length: colCount }, (_, i) =>
+        `<Column ss:Width="${i === 0 ? 180 : (i === 1 ? 130 : 95)}"/>`
+      ).join('');
+      sheets.push(`<Worksheet ss:Name="${xmlEsc(safeName)}"><Table>${colsXml}${xmlRows.join('')}</Table></Worksheet>`);
+    };
+
+    const metaRows = [
+      ['Month', `${snap.monthLabel} (${snap.monthKey})`],
+      ['Saved At', new Date(snap.savedAt).toLocaleString()],
+      ['Source', snap.source || 'App'],
+      ['Google Drive Folder', LM_FOLDER_URL],
+      ['Total Rows', String(snap.totalRows || 0)]
+    ];
+    TABLE_DEFS.forEach((def) => {
+      const t = (snap.tables && snap.tables[def.key]) || {};
+      metaRows.push([def.title, String((t.rows || []).length)]);
+    });
+    pushSheet('Summary', ['Field', 'Value'], metaRows, []);
+
+    TABLE_DEFS.forEach((def) => {
+      const t = def.key === 'dsrSummary'
+        ? (repairDsrSummaryIfZero(snap) || { headers: [], rows: [], footer: [] })
+        : ((snap.tables && snap.tables[def.key]) || { headers: [], rows: [], footer: [] });
+      pushSheet(def.sheet, t.headers || [], t.rows || [], t.footer || []);
+    });
+
+    // Combined Brand Tracker By DSR sheet so Excel users can filter by DSR Name!
+    const byDsr = snap.brandTrackerByDsr || {};
+    const dsrNames = Object.keys(byDsr).filter((k) => k !== 'ALL DSR').sort();
+    if (dsrNames.length) {
+      const baseHdr = (byDsr['ALL DSR'] && byDsr['ALL DSR'].headers) ||
+        (byDsr[dsrNames[0]] && byDsr[dsrNames[0]].headers) || [];
+      const allDsrRows = [];
+      dsrNames.forEach((d) => {
+        const dt = byDsr[d];
+        if (!dt || !Array.isArray(dt.rows)) return;
+        dt.rows.forEach((r) => allDsrRows.push([dt.dsrName || d, ...r]));
+      });
+      if (allDsrRows.length) {
+        pushSheet('Brand_By_DSR', ['DSR NAME', ...baseHdr], allDsrRows, []);
+      }
+    }
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="Default" ss:Name="Normal"><Font ss:FontName="Calibri" ss:Size="10"/></Style>
+  <Style ss:ID="hdr"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#1E3A8A" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
+  <Style ss:ID="row"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#0F172A"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/></Borders></Style>
+  <Style ss:ID="alt"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#0F172A"/><Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/></Borders></Style>
+  <Style ss:ID="tot"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0F172A" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
+ </Styles>
+ ${sheets.join('\n')}
+</Workbook>`;
+  }
+
+  async function exportSnapshotToExcel(snap) {
+    // 1. Try SheetJS .xlsx Blob download if already loaded
+    if (window.XLSX && window.XLSX.utils && window.XLSX.write) {
+      try {
+        const wb = window.XLSX.utils.book_new();
+        const addWs = (name, headers, rows, footer) => {
+          const aoa = [];
+          if (headers && headers.length) aoa.push(headers);
+          (rows || []).forEach((r) => aoa.push(r));
+          (footer || []).forEach((f) => aoa.push(f));
+          if (!aoa.length) aoa.push(['No rows']);
+          const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+          window.XLSX.utils.book_append_sheet(wb, ws, String(name).slice(0, 31));
+        };
+        const metaAoa = [
+          ['Month', `${snap.monthLabel} (${snap.monthKey})`],
+          ['Saved At', new Date(snap.savedAt).toLocaleString()],
+          ['Drive Folder', LM_FOLDER_URL]
+        ];
+        addWs('Summary', ['Field', 'Value'], metaAoa, []);
+        TABLE_DEFS.forEach((def) => {
+          const t = def.key === 'dsrSummary'
+            ? (repairDsrSummaryIfZero(snap) || {})
+            : ((snap.tables && snap.tables[def.key]) || {});
+          addWs(def.sheet, t.headers || [], t.rows || [], t.footer || []);
+        });
+        const byDsr = snap.brandTrackerByDsr || {};
+        const dsrNames = Object.keys(byDsr).filter((k) => k !== 'ALL DSR').sort();
+        if (dsrNames.length) {
+          const baseHdr = (byDsr[dsrNames[0]] && byDsr[dsrNames[0]].headers) || [];
+          const rows = [];
+          dsrNames.forEach((d) => (byDsr[d]?.rows || []).forEach((r) => rows.push([byDsr[d]?.dsrName || d, ...r])));
+          if (rows.length) addWs('Brand_By_DSR', ['DSR NAME', ...baseHdr], rows, []);
+        }
+        const buf = window.XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        triggerBlobDownload(blob, `Mayfair_LM_Backup_${snap.monthKey}.xlsx`);
+        return 'XLSX';
+      } catch (_) {}
+    }
+
+    // 2. Guaranteed 100% offline REAL binary .xlsx OOXML workbook (ZERO Excel warning, ZERO CDN!)
+    const xlsxBytes = buildRealXlsxUint8Array(snap);
+    const blob = new Blob([xlsxBytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    triggerBlobDownload(blob, `Mayfair_LM_Backup_${snap.monthKey}.xlsx`);
+    return 'Excel (.xlsx)';
+  }
+
+  async function uploadSnapshotToDrive(snap) {
+    let cfg = {};
+    try { cfg = JSON.parse(localStorage.getItem(SDV_CFG_KEY) || '{}') || {}; } catch (_) {}
+    const scriptUrl = String(cfg.url || '').trim();
+    if (!scriptUrl) {
+      return { ok: false, reason: 'Portals → Sales Dump View me Apps Script URL save karein.' };
+    }
+    try {
+      const res = await fetch(scriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'save_lm_backup',
+          key: cfg.key || '',
+          monthKey: snap.monthKey,
+          payload: snap
+        })
+      });
+      const rawText = await res.text();
+      let json = null;
+      try { json = JSON.parse(rawText); } catch (_) {}
+      if (json && json.ok) {
+        return { ok: true, fileName: json.fileName, folderUrl: json.folderUrl || LM_FOLDER_URL };
+      }
+      const errMsg = (json && json.error) ? json.error : 'Apps Script ne JSON response nahi diya — New version deploy karein.';
+      return { ok: false, reason: errMsg };
+    } catch (e) {
+      return { ok: false, reason: e.message || String(e) };
+    }
+  }
+
+  function fbSafeKey(k) {
+    return String(k || '').replace(/[\.\#\$\[\]\/]/g, '_').trim() || '_';
+  }
+
+  function sanitizeObjectKeysForFirebase(obj) {
+    if (Array.isArray(obj)) return obj.map(sanitizeObjectKeysForFirebase);
+    if (obj && typeof obj === 'object') {
+      const clean = {};
+      Object.keys(obj).forEach((k) => {
+        clean[fbSafeKey(k)] = sanitizeObjectKeysForFirebase(obj[k]);
+      });
+      return clean;
+    }
+    return obj;
+  }
+
+  async function uploadSnapshotToFirebase(snap) {
+    try {
+      const safeSnap = sanitizeObjectKeysForFirebase(snap);
+      const res = await fetch(`${FB_LM_BASE}/${encodeURIComponent(snap.monthKey)}.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(safeSnap)
+      });
+      if (!res.ok) {
+        let detail = '';
+        try { detail = (await res.text()).slice(0, 80); } catch (_) {}
+        return { ok: false, reason: 'HTTP ' + res.status + (detail ? ' ' + detail : '') };
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: e.message || String(e) };
+    }
+  }
+
+  async function fetchAllSavedSnapshots() {
+    const merged = Object.assign({}, readLocalMap());
+    try {
+      const res = await fetch(`${FB_LM_BASE}.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const fbData = await res.json();
+        if (fbData && typeof fbData === 'object') {
+          Object.keys(fbData).forEach((k) => {
+            const remote = fbData[k];
+            if (!remote || !remote.tables) return;
+            const local = merged[k];
+            if (!local || !local.savedAt) {
+              merged[k] = remote;
+              return;
+            }
+            const rt = Date.parse(remote.savedAt) || 0;
+            const lt = Date.parse(local.savedAt) || 0;
+            if (rt >= lt) merged[k] = remote;
+          });
+        }
+      }
+    } catch (_) {}
+    return merged;
+  }
+
+  function findHeaderColIndex(headers, needle) {
+    const nu = String(needle || '').toUpperCase();
+    return (headers || []).findIndex((h) => String(h || '').toUpperCase().includes(nu));
+  }
+
+  function effectiveZeroTableKey(tableKey) {
+    if (tableKey === 'zeroPurchase') {
+      return lmZeroState.mode === 'brand' ? 'zeroBrand' : 'zeroShop';
+    }
+    return tableKey;
+  }
+
+  function syncDsrDropdownForViewer(snap, tableKey) {
+    const effKey = effectiveZeroTableKey(tableKey);
+    const dsrSel = byId('lmViewerDsrSelect');
+    if (!dsrSel) return 'ALL DSR';
+    const supportsDsr = effKey === 'brandTracker' || effKey === 'zeroShop' || effKey === 'zeroBrand';
+    if (!supportsDsr) {
+      dsrSel.style.display = 'none';
+      return 'ALL DSR';
+    }
+    dsrSel.style.display = 'inline-block';
+    let entries = [];
+    if (effKey === 'brandTracker') {
+      const map = (snap && snap.brandTrackerByDsr) || {};
+      entries = Object.keys(map)
+        .filter((k) => k !== 'ALL DSR')
+        .map((k) => ({ key: k, label: (map[k] && map[k].dsrName) ? map[k].dsrName : k }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+    } else {
+      const set = new Set();
+      // Pull DSR names from BOTH zeroDsr summary AND the active table so zero DSRs are ever missing
+      const zDsr = snap && snap.tables ? snap.tables.zeroDsr : null;
+      if (zDsr && Array.isArray(zDsr.rows)) {
+        zDsr.rows.forEach((r) => {
+          const val = String(r[0] || '').trim();
+          if (val && val.toUpperCase() !== 'TOTAL') set.add(val);
+        });
+      }
+      const t = snap && snap.tables ? snap.tables[effKey] : null;
+      const dIdx = t ? findHeaderColIndex(t.headers, 'DSR') : -1;
+      if (t && dIdx >= 0 && Array.isArray(t.rows)) {
+        t.rows.forEach((r) => {
+          const val = String(r[dIdx] || '').trim();
+          if (val) set.add(val);
+        });
+      }
+      entries = Array.from(set).sort((a, b) => a.localeCompare(b)).map((d) => ({ key: d, label: d }));
+    }
+    const current = dsrSel.value || 'ALL DSR';
+    let opts = '<option value="ALL DSR">DSR: ALL DSR</option>';
+    entries.forEach((e) => {
+      const sk = String(e.key).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      const sl = String(e.label).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      opts += `<option value="${sk}">DSR: ${sl}</option>`;
+    });
+    dsrSel.innerHTML = opts;
+    const validKeys = entries.map((e) => e.key);
+    dsrSel.value = (current === 'ALL DSR' || validKeys.includes(current)) ? current : 'ALL DSR';
+    return dsrSel.value;
+  }
+
+  function syncBrandDropdownForViewer(snap, tableKey, forceNone) {
+    const effKey = effectiveZeroTableKey(tableKey);
+    const brSel = byId('lmViewerBrandSelect');
+    if (!brSel) return 'NONE';
+    if (effKey !== 'zeroBrand') {
+      brSel.style.display = 'none';
+      return 'NONE';
+    }
+    brSel.style.display = 'inline-block';
+    const current = forceNone ? 'NONE' : (brSel.value || 'NONE');
+    const t = snap && snap.tables ? snap.tables.zeroBrand : null;
+    const hdrs = (t && Array.isArray(t.headers)) ? t.headers : [];
+    const brands = hdrs.slice(4).filter((h) => String(h || '').trim() !== '');
+    let opts = '<option value="NONE">-- No Selection --</option><option value="ALL BRAND">Brand: ALL BRAND</option>';
+    brands.forEach((b) => {
+      const sb = String(b).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      opts += `<option value="${sb}">Brand: ${sb}</option>`;
+    });
+    brSel.innerHTML = opts;
+    brSel.value = (!forceNone && (current === 'ALL BRAND' || brands.includes(current))) ? current : 'NONE';
+    return brSel.value;
+  }
+
+  function repairDsrSummaryIfZero(snap) {
+    try {
+      const t = snap && snap.tables && snap.tables.dsrSummary;
+      if (!t || !Array.isArray(t.headers) || !Array.isArray(t.rows) || !t.rows.length) return t;
+      const hUp = t.headers.map((h) => String(h || '').toUpperCase().replace(/\s+/g, ' ').trim());
+      const iAch = hUp.findIndex((h) => h === 'TOTAL ACHIV');
+      const iAchPct = hUp.findIndex((h) => h === 'ACHIV %');
+      const iMtdPct = hUp.findIndex((h) => h === 'MTD %');
+      const iCmMtd = hUp.findIndex((h) => h === 'CM MTD');
+      const iCmAvg = hUp.findIndex((h) => h.includes('CM P/DAY'));
+      if (iAch === -1 || iCmMtd === -1 || iCmAvg === -1) return t;
+
+      const parseNum = (s) => {
+        const n = parseFloat(String(s ?? '').replace(/,/g, '').replace(/%/g, '').trim());
+        return Number.isFinite(n) ? n : 0;
+      };
+      const nowDt = new Date();
+      const curYm = nowDt.getFullYear() + '-' + String(nowDt.getMonth() + 1).padStart(2, '0');
+      const isPast = String(snap.monthKey || '') < curYm;
+      const allZeroCm = t.rows.every((r) => parseNum(r[iCmMtd]) === 0 && parseNum(r[iCmAvg]) === 0);
+      const hasAch = t.rows.some((r) => parseNum(r[iAch]) > 0);
+      const blownUp = isPast && t.rows.some((r) => {
+        const ach = parseNum(r[iAch]);
+        const cm = parseNum(r[iCmMtd]);
+        const mp = iMtdPct !== -1 ? parseNum(r[iMtdPct]) : 0;
+        return (ach > 0 && cm > ach * 1.5) || mp > 300;
+      });
+      if ((!allZeroCm && !blownUp) || !hasAch) return t;
+
+      const wd = Math.max(1, Number(snap.workingDays) || 27);
+      const fixRow = (r) => {
+        const copy = r.slice();
+        const ach = parseNum(copy[iAch]);
+        copy[iCmMtd] = Math.round(ach).toLocaleString();
+        copy[iCmAvg] = Math.round(ach / wd).toLocaleString();
+        if (iMtdPct !== -1 && iAchPct !== -1 && parseNum(copy[iAchPct]) > 0) {
+          copy[iMtdPct] = copy[iAchPct];
+        }
+        return copy;
+      };
+      return {
+        ...t,
+        rows: t.rows.map(fixRow),
+        footer: Array.isArray(t.footer) ? t.footer.map(fixRow) : t.footer
+      };
+    } catch (_) {
+      return snap && snap.tables ? snap.tables.dsrSummary : null;
+    }
+  }
+
+  function renderViewerTable(snap, tableKey, dsrFilter, brandFilter) {
+    tableKey = effectiveZeroTableKey(tableKey);
+    const tbl = byId('lmViewerPreviewTable');
+    const meta = byId('lmViewerMeta');
+    if (!tbl) return;
+    if (!snap || !snap.tables) {
+      tbl.innerHTML = '<tbody><tr><td style="padding:20px;text-align:center;color:var(--text-muted);">No backup data available.</td></tr></tbody>';
+      if (meta) meta.textContent = '';
+      return;
+    }
+
+    let t = tableKey === 'dsrSummary' ? repairDsrSummaryIfZero(snap) : snap.tables[tableKey];
+    if ((tableKey === 'kpiReport' || tableKey === 'dsrSummary') && t && Array.isArray(t.headers) && /^\d{4}-\d{2}$/.test(String(snap.monthKey || ''))) {
+      const _mos = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+      const _p = String(snap.monthKey).split('-');
+      const _mi = parseInt(_p[1], 10);
+      if (_mi >= 1 && _mi <= 12) {
+        const cmM = _mos[_mi - 1];
+        const lmM = _mos[(_mi + 10) % 12];
+        t = {
+          ...t,
+          headers: t.headers.map((h) => {
+            const hu = String(h || '').trim().toUpperCase().replace(/\s+/g, ' ');
+            if (hu === 'SKU/BILL (CM)') return `SKU/BILL (${cmM})`;
+            if (hu === 'SKU/BILL (LM)') return `SKU/BILL (${lmM})`;
+            if (hu === 'CM MTD') return `CM MTD (${cmM})`;
+            if (hu === 'CM P/DAY AVG') return `CM P/DAY AVG (${cmM})`;
+            if (hu === 'LM SALES') return `LM SALES (${lmM})`;
+            if (hu === 'LM P/DAY AVG') return `LM P/DAY AVG (${lmM})`;
+            return h;
+          })
+        };
+      }
+    }
+    if (tableKey === 'dsrDivision' && t && Array.isArray(t.rows) && t.rows[0] && t.rows[0].length === 21) {
+      t = {
+        ...t,
+        headers: [
+          'DSR NAME',
+          'BAK TARGET', 'BAK ACHIV', 'BAK BTG', 'BAK ACHIV %', 'BAK RPD',
+          'BIS TARGET', 'BIS ACHIV', 'BIS BTG', 'BIS ACHIV %', 'BIS RPD',
+          'CONF TARGET', 'CONF ACHIV', 'CONF BTG', 'CONF ACHIV %', 'CONF RPD',
+          'TOTAL TARGET', 'TOTAL ACHIV', 'TOTAL BTG', 'TOTAL ACHIV %', 'TOTAL RPD'
+        ]
+      };
+    }
+    let dsrLabel = '';
+    if (tableKey === 'brandTracker') {
+      const map = snap.brandTrackerByDsr || {};
+      const selDsr = dsrFilter || 'ALL DSR';
+      if (map[selDsr]) {
+        t = map[selDsr];
+        dsrLabel = ` • ${(map[selDsr] && map[selDsr].dsrName) ? map[selDsr].dsrName : selDsr}`;
+      } else if (selDsr !== 'ALL DSR') {
+        dsrLabel = ` • ${selDsr} (Re-backup needed)`;
+      } else if (!Object.keys(map).length) {
+        setViewerStatus('ℹ️ Per-DSR filter ke liye Admin se ek bar dobara "Backup to LM" click karein.', false);
+      } else {
+        setViewerStatus('', false);
+      }
+      // Hide daily columns (TODAY TGT, TODAY BOOKING, TODAY %, BAL, PER REQ) in month-end LM Backup viewer
+      if (t && Array.isArray(t.headers) && t.headers.length) {
+        const dropCols = new Set(['TODAY TGT', 'TODAY BOOKING', 'TODAY %', 'BAL', 'PER REQ']);
+        const keepIdx = [];
+        t.headers.forEach((h, idx) => {
+          const hn = String(h || '').trim().toUpperCase().replace(/\s+/g, ' ');
+          if (!dropCols.has(hn)) keepIdx.push(idx);
+        });
+        if (keepIdx.length && keepIdx.length < t.headers.length) {
+          t = {
+            ...t,
+            headers: keepIdx.map((i) => t.headers[i]),
+            rows: Array.isArray(t.rows) ? t.rows.map((r) => keepIdx.map((i) => r[i])) : [],
+            footer: Array.isArray(t.footer) ? t.footer.map((r) => keepIdx.map((i) => r[i])) : []
+          };
+        }
+      }
+    } else if (tableKey === 'zeroShop' && t && Array.isArray(t.rows)) {
+      const selDsr = dsrFilter || 'ALL DSR';
+      const selSec = lmZeroState.section || 'ALL SECTION';
+      const q = String(lmZeroState.search || '').trim().toLowerCase();
+      const dIdx = findHeaderColIndex(t.headers, 'DSR');
+      const secIdx = findHeaderColIndex(t.headers, 'SECTION');
+      const sIdx = findHeaderColIndex(t.headers, 'STATUS');
+      const aIdx = findHeaderColIndex(t.headers, 'ACTIVE');
+
+      // Base rows filtered by DSR + Section + Search (for accurate KPI totals)
+      const baseRows = t.rows.filter((r) => {
+        if (selDsr !== 'ALL DSR' && dIdx >= 0 && String(r[dIdx] || '').trim().toUpperCase() !== String(selDsr).trim().toUpperCase()) return false;
+        if (selSec !== 'ALL SECTION' && secIdx >= 0 && String(r[secIdx] || '').trim() !== selSec) return false;
+        if (q && !r.some((c) => String(c || '').toLowerCase().includes(q))) return false;
+        return true;
+      });
+      let kTotal = baseRows.length, kPur = 0, kZero = 0, activeSum = 0;
+      baseRows.forEach((r) => {
+        const st = sIdx >= 0 ? String(r[sIdx] || '').toLowerCase() : '';
+        if (st.includes('zero')) kZero++;
+        else if (st.includes('purch')) kPur++;
+      });
+      const filteredRows = baseRows.filter((r) => {
+        const st = sIdx >= 0 ? String(r[sIdx] || '').toLowerCase() : '';
+        if (lmZeroState.status === 'zero') return st.includes('zero');
+        if (lmZeroState.status === 'pur') return st.includes('purch');
+        return true;
+      });
+      filteredRows.forEach((r) => {
+        if (aIdx >= 0) activeSum += Number(String(r[aIdx] || '0').replace(/,/g, '')) || 0;
+      });
+      const kRatio = kTotal > 0 ? ((kPur / kTotal) * 100).toFixed(1) + '%' : '0.0%';
+      if (byId('lmZpKpiTotal')) byId('lmZpKpiTotal').textContent = kTotal.toLocaleString();
+      if (byId('lmZpKpiPur')) byId('lmZpKpiPur').textContent = kPur.toLocaleString();
+      if (byId('lmZpKpiZero')) byId('lmZpKpiZero').textContent = kZero.toLocaleString();
+      if (byId('lmZpKpiRatio')) byId('lmZpKpiRatio').textContent = kRatio;
+      const footRow = (t.headers || []).map((_, ci) => {
+        if (ci === 0) return 'TOTAL';
+        if (ci === 1) return `Shops: ${filteredRows.length.toLocaleString()}`;
+        if (ci === sIdx) return `Pur: ${kPur} | Zero: ${kZero}`;
+        if (ci === aIdx) return activeSum.toLocaleString();
+        return '';
+      });
+      t = { ...t, rows: filteredRows, footer: [footRow] };
+      if (selDsr !== 'ALL DSR') dsrLabel += ` • ${selDsr}`;
+      if (selSec !== 'ALL SECTION') dsrLabel += ` • ${selSec}`;
+      if (lmZeroState.status !== 'all') dsrLabel += ` • ${lmZeroState.status === 'zero' ? 'Zero Only' : 'Purchased Only'}`;
+      setViewerStatus('', false);
+    } else if (tableKey === 'zeroBrand' && t && Array.isArray(t.rows)) {
+      const selDsr = dsrFilter || 'ALL DSR';
+      const selBrand = brandFilter || 'ALL BRAND';
+      const selSec = lmZeroState.section || 'ALL SECTION';
+      const q = String(lmZeroState.search || '').trim().toLowerCase();
+      const dIdx = findHeaderColIndex(t.headers, 'DSR');
+      const secIdx = findHeaderColIndex(t.headers, 'SECTION');
+
+      let fHeaders = t.headers || [];
+      let fRows = t.rows.filter((r) => {
+        if (selDsr !== 'ALL DSR' && dIdx >= 0 && String(r[dIdx] || '').trim().toUpperCase() !== String(selDsr).trim().toUpperCase()) return false;
+        if (selSec !== 'ALL SECTION' && secIdx >= 0 && String(r[secIdx] || '').trim() !== selSec) return false;
+        if (q && !r.slice(0, 4).some((c) => String(c || '').toLowerCase().includes(q))) return false;
+        return true;
+      });
+      if (selDsr !== 'ALL DSR') dsrLabel += ` • ${selDsr}`;
+      if (selSec !== 'ALL SECTION') dsrLabel += ` • ${selSec}`;
+
+      // Default "-- No Selection --" so Brand Wise opens instantly without rendering 2,449 x 20+ cells
+      const targetBrandNorm = String(selBrand || 'NONE').trim().toUpperCase();
+      if (!targetBrandNorm || targetBrandNorm === 'NONE') {
+        if (byId('lmZpKpiTotal')) byId('lmZpKpiTotal').textContent = fRows.length.toLocaleString();
+        if (byId('lmZpKpiPur')) byId('lmZpKpiPur').textContent = '0';
+        if (byId('lmZpKpiZero')) byId('lmZpKpiZero').textContent = '0';
+        if (byId('lmZpKpiRatio')) byId('lmZpKpiRatio').textContent = '0.0%';
+        const zWrapN = byId('lmZeroControlsWrap');
+        if (zWrapN) zWrapN.style.display = 'flex';
+        const sWrapN = byId('lmViewerSideWrap');
+        if (sWrapN) sWrapN.style.display = 'none';
+        updateZeroStatusPillStyles();
+        setViewerStatus('', false);
+        if (meta) meta.textContent = `${snap.monthLabel}${dsrLabel} • ${fRows.length.toLocaleString()} shops (No Brand Selected) • Saved ${new Date(snap.savedAt).toLocaleString()}`;
+        tbl.innerHTML = '<thead><tr>'
+          + ['POP CODE', 'POP NAME', 'DSR NAME', 'SECTION'].map((h) => `<th style="background:#1e3a8a;color:#ffffff;font-weight:800;font-size:11px;padding:7px 10px;text-align:left;border-right:1px solid #2563eb;border-bottom:2px solid #0f172a;">${h}</th>`).join('')
+          + '</tr></thead><tbody><tr><td colspan="4" style="padding:20px 14px;font-weight:700;color:#475569;font-size:12.5px;">Koi Brand select nahi hai — upar Brand dropdown se apna Brand (ya All Brands) select karein.</td></tr></tbody>';
+        return;
+      }
+
+      // Case-insensitive, trimmed Brand column match so Brand: CAFE ALWAYS hides other columns
+      let singleBrandIdx = -1;
+      if (targetBrandNorm && targetBrandNorm !== 'ALL BRAND' && fHeaders.length > 4) {
+        singleBrandIdx = fHeaders.findIndex((h, hi) => hi >= 4 && String(h || '').trim().toUpperCase() === targetBrandNorm);
+      }
+      if (singleBrandIdx >= 4) {
+        fHeaders = [fHeaders[0], fHeaders[1], fHeaders[2], fHeaders[3], fHeaders[singleBrandIdx]];
+        fRows = fRows.map((r) => [r[0], r[1], r[2], r[3], r[singleBrandIdx]]);
+        dsrLabel += ` • ${fHeaders[4]}`;
+      }
+
+      // Compute KPI totals & apply Status filter pill (Show All / Zero Only / Purchased Only)
+      let kTotal = fRows.length, kPur = 0, kZero = 0;
+      const isRowPurchased = (r) => {
+        if (singleBrandIdx >= 4) return String(r[4] || '').toLowerCase().includes('purch');
+        return r.slice(4).some((c) => String(c || '').toLowerCase().includes('purch'));
+      };
+      fRows.forEach((r) => { if (isRowPurchased(r)) kPur++; else kZero++; });
+      fRows = fRows.filter((r) => {
+        if (lmZeroState.status === 'zero') return !isRowPurchased(r);
+        if (lmZeroState.status === 'pur') return isRowPurchased(r);
+        return true;
+      });
+      const kRatio = kTotal > 0 ? ((kPur / kTotal) * 100).toFixed(1) + '%' : '0.0%';
+      if (byId('lmZpKpiTotal')) byId('lmZpKpiTotal').textContent = kTotal.toLocaleString();
+      if (byId('lmZpKpiPur')) byId('lmZpKpiPur').textContent = kPur.toLocaleString();
+      if (byId('lmZpKpiZero')) byId('lmZpKpiZero').textContent = kZero.toLocaleString();
+      if (byId('lmZpKpiRatio')) byId('lmZpKpiRatio').textContent = kRatio;
+
+      const footRow = fHeaders.map((_, ci) => {
+        if (ci === 0) return 'TOTAL';
+        if (ci === 1) return `Shops: ${fRows.length.toLocaleString()}`;
+        if (ci < 4) return '';
+        let pur = 0;
+        fRows.forEach((r) => { if (String(r[ci] || '').toLowerCase().includes('purch')) pur++; });
+        return `${pur} / ${fRows.length - pur}`;
+      });
+      t = { ...t, headers: fHeaders, rows: fRows, footer: [footRow] };
+      if (!t.rows.length && kTotal === 0) {
+        setViewerStatus('ℹ️ Brand Wise Zero Purchase rows capture karne ke liye Admin se ek bar "Backup to LM" click karein.', false);
+      } else {
+        setViewerStatus('', false);
+      }
+    } else {
+      setViewerStatus('', false);
+    }
+
+    // Show/hide Zero Purchase KPI bar + side-by-side DSR Summary panel
+    const zWrap = byId('lmZeroControlsWrap');
+    if (zWrap) zWrap.style.display = (tableKey === 'zeroShop' || tableKey === 'zeroBrand') ? 'flex' : 'none';
+    if (tableKey === 'zeroShop') {
+      renderViewerSideDsrPanel(snap, dsrFilter || 'ALL DSR');
+    } else {
+      const sWrap = byId('lmViewerSideWrap');
+      if (sWrap) sWrap.style.display = 'none';
+    }
+    updateZeroStatusPillStyles();
+
+    if (!t) {
+      tbl.innerHTML = '<tbody><tr><td style="padding:20px;text-align:center;color:var(--text-muted);">Table not found in this backup.</td></tr></tbody>';
+      return;
+    }
+    if (meta) meta.textContent = `${snap.monthLabel}${dsrLabel} • ${(t.rows || []).length} rows${t.exeInfo ? ' • Exe: ' + t.exeInfo : ''} • Saved ${new Date(snap.savedAt).toLocaleString()}`;
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    tbl.style.borderCollapse = 'separate';
+    tbl.style.borderSpacing = '0';
+    tbl.style.fontVariantNumeric = 'tabular-nums';
+    const isDark = document.body.classList.contains('dark');
+    const rowBgEven = isDark ? '#0f172a' : '#ffffff';
+    const rowBgOdd = isDark ? '#1e293b' : '#f1f5f9';
+    const subBg = isDark ? '#1e3a5f' : '#dbeafe';
+    const subText = isDark ? '#f8fafc' : '#000000';
+    const cellText = isDark ? '#f1f5f9' : '#0f172a';
+    const firstColText = isDark ? '#ffffff' : '#000000';
+    const borderCol = isDark ? '#475569' : '#cbd5e1';
+    let html = '';
+    const isDivTable = tableKey === 'dsrDivision';
+    const cellPad = isDivTable ? '4px 6px' : '4px 8px';
+    const cellFs = isDivTable ? '11px' : '11.5px';
+    if (isDivTable) {
+      const subCols = ['TARGET', 'ACHIV', 'BTG', 'ACHIV %', 'RPD'];
+      const groups = [
+        { label: 'BAKERY (BAK)', bg: '#1d4ed8', bd: '#1e40af' },
+        { label: 'BISCUITS (BIS)', bg: '#15803d', bd: '#166534' },
+        { label: 'CONFECTIONERY (CONF)', bg: '#b45309', bd: '#92400e' },
+        { label: 'TOTAL (ALL DIVISIONS)', bg: '#047857', bd: '#065f46' }
+      ];
+      html += '<thead>';
+      html += '<tr>'
+        + `<th rowspan="2" style="background:#1e3a8a;color:#ffffff;font-weight:800;font-size:11px;padding:5px 8px;text-align:left;vertical-align:middle;position:sticky;top:0;left:0;z-index:8;box-shadow:2px 0 5px rgba(15,23,42,0.22);white-space:nowrap;border-right:1px solid #334155;border-bottom:2px solid #0f172a;">DSR NAME</th>`
+        + groups.map((g) => `<th colspan="5" style="background:${g.bg};color:#ffffff;font-weight:800;font-size:10.5px;padding:4px 6px;text-align:center;position:sticky;top:0;z-index:5;white-space:nowrap;border-right:1px solid ${g.bd};border-bottom:1px solid rgba(255,255,255,0.25);">${g.label}</th>`).join('')
+        + '</tr>';
+      html += '<tr>'
+        + groups.map((g) => subCols.map((sc) => `<th style="background:${g.bg};color:#ffffff;font-weight:800;font-size:10px;padding:4px 6px;text-align:right;position:sticky;top:24px;z-index:5;white-space:nowrap;border-right:1px solid ${g.bd};border-bottom:2px solid #0f172a;">${sc}</th>`).join('')).join('')
+        + '</tr>';
+      html += '</thead>';
+    } else if (t.headers && t.headers.length) {
+      html += '<thead><tr>' + t.headers.map((h, ci) => {
+        const stickyLeft = ci === 0 ? 'left:0;z-index:6;box-shadow:2px 0 5px rgba(15,23,42,0.22);' : 'z-index:4;';
+        return `<th style="background:#1e3a8a;color:#ffffff;font-weight:800;font-size:11px;padding:6px 8px;text-align:${ci === 0 ? 'left' : 'right'};position:sticky;top:0;${stickyLeft}white-space:nowrap;border-right:1px solid #2563eb;border-bottom:2px solid #0f172a;">${esc(h)}</th>`;
+      }).join('') + '</tr></thead>';
+    }
+    html += '<tbody>' + (t.rows || []).map((r, i) => {
+      const rowLabel = String(r[0] || '').toUpperCase();
+      const isSubtotal = rowLabel.startsWith('TOTAL TSE:') || rowLabel.startsWith('TOTAL TSM:') || rowLabel.includes('SUBTOTAL');
+      const bg = isSubtotal ? subBg : (i % 2 ? rowBgOdd : rowBgEven);
+      const txt = isSubtotal ? subText : cellText;
+      const borderTop = isSubtotal ? 'border-top:1.5px solid #1e3a8a;' : '';
+      const borderBot = isSubtotal ? 'border-bottom:1.5px solid #1e3a8a;' : `border-bottom:1px solid ${borderCol};`;
+      const wt = isSubtotal ? '800' : '600';
+      return `<tr>` + r.map((c, ci) => {
+        const stickyLeft = ci === 0
+          ? `position:sticky;left:0;z-index:3;background:${bg};color:${isSubtotal ? subText : firstColText};font-weight:800;text-align:left;box-shadow:2px 0 4px rgba(15,23,42,0.12);`
+          : `background:${bg};color:${txt};font-weight:${wt};text-align:right;`;
+        let extraColStyle = '';
+        if (!isDark && (tableKey === 'zeroShop' || tableKey === 'zeroBrand') && ci > 0) {
+          const cv = String(c || '').trim().toLowerCase();
+          if (cv === 'purchased') extraColStyle = 'background:#dcfce7;color:#166534;font-weight:800;text-align:center;';
+          else if (cv === 'zero' || cv === 'zero purchase') extraColStyle = 'background:#fee2e2;color:#991b1b;font-weight:800;text-align:center;';
+        }
+        return `<td style="padding:${cellPad};font-size:${cellFs};line-height:1.25;border-right:1px solid ${borderCol};${borderTop}${borderBot}white-space:nowrap;${stickyLeft}${extraColStyle}">${esc(c)}</td>`;
+      }).join('') + '</tr>';
+    }).join('') + '</tbody>';
+    if (t.footer && t.footer.length) {
+      html += '<tfoot>' + t.footer.map((r) => '<tr>' + r.map((c, ci) => {
+        const stickyLeft = ci === 0 ? 'left:0;z-index:6;text-align:left;box-shadow:2px 0 5px rgba(15,23,42,0.28);' : 'z-index:4;text-align:right;';
+        return `<td style="padding:${cellPad};font-size:${cellFs};font-weight:800;background:#0f172a;color:#ffffff;position:sticky;bottom:0;${stickyLeft}white-space:nowrap;border-right:1px solid #334155;border-top:2px solid #1e3a8a;">${esc(c)}</td>`;
+      }).join('') + '</tr>').join('') + '</tfoot>';
+    }
+    tbl.innerHTML = html;
+    ensureLmExcelNavStyles();
+    tbl.dataset.navBound = tbl.dataset.navBound || '';
+    if (!tbl.dataset.navBound) {
+      tbl.dataset.navBound = '1';
+      tbl.addEventListener('click', (ev) => {
+        const td = ev.target && ev.target.closest ? ev.target.closest('tbody td') : null;
+        if (!td || !tbl.contains(td)) return;
+        const tr = td.parentElement;
+        const rows = Array.from(tbl.querySelectorAll('tbody tr'));
+        const rIdx = rows.indexOf(tr);
+        const cells = Array.from(tr.children);
+        const cIdx = cells.indexOf(td);
+        if (rIdx >= 0 && cIdx >= 0) {
+          selectLmViewerCell(rIdx, cIdx, false);
+        }
+      });
+    }
+    // Bind Brand Tracker double-click drill-down inside Saved LM Backups (Brand -> SKU Breakdown, Total/Unique Shops -> Purchased Shops)
+    tbl.dataset.lmBtKey = tableKey;
+    tbl.dataset.lmBtDsr = dsrFilter || 'ALL DSR';
+    tbl.dataset.lmBtMonth = snap ? (snap.monthKey || '') : '';
+    if (tableKey === 'brandTracker') {
+      const hdrsUp = (t.headers || []).map((h) => String(h || '').trim().toUpperCase());
+      const totIdx = hdrsUp.indexOf('TOTAL SHOPS');
+      const uniqIdx = hdrsUp.indexOf('UNIQUE SHOPS');
+      tbl.querySelectorAll('tbody tr').forEach((tr) => {
+        const bName = tr.children[0] ? String(tr.children[0].textContent || '').trim() : '';
+        if (!bName || bName.toUpperCase().startsWith('GRAND TOTAL')) return;
+        const cells = tr.children;
+        [totIdx, uniqIdx].forEach((ci) => {
+          if (ci >= 0 && cells[ci]) {
+            cells[ci].style.textDecoration = 'underline dotted';
+            cells[ci].style.color = '#1d4ed8';
+            cells[ci].style.fontWeight = '700';
+            cells[ci].title = 'Double-click: view shops where this brand was delivered';
+          }
+        });
+      });
+    }
+    if (!tbl.dataset.lmDblBound) {
+      tbl.dataset.lmDblBound = '1';
+      tbl.addEventListener('dblclick', (ev) => {
+        if (tbl.dataset.lmBtKey !== 'brandTracker') return;
+        const td = ev.target && ev.target.closest ? ev.target.closest('tbody td') : null;
+        if (!td || !tbl.contains(td)) return;
+        const tr = td.parentElement;
+        const brandName = tr.children[0] ? String(tr.children[0].textContent || '').trim() : '';
+        if (!brandName || brandName.toUpperCase().startsWith('GRAND TOTAL')) return;
+        const colHdrs = Array.from(tbl.querySelectorAll('thead th')).map((th) => String(th.textContent || '').trim().toUpperCase());
+        const ci = Array.from(tr.children).indexOf(td);
+        const hdrName = colHdrs[ci] || '';
+        const activeDsr = tbl.dataset.lmBtDsr || 'ALL DSR';
+        const prevTso = state.selectedTSO;
+        const prevDsr = state.selectedDSR;
+        try {
+          state.selectedTSO = 'ALL TSO';
+          state.selectedDSR = activeDsr;
+          if (hdrName === 'TOTAL SHOPS' || hdrName === 'UNIQUE SHOPS') {
+            if (typeof openSkuShopsModal === 'function') openSkuShopsModal(brandName, null);
+          } else {
+            if (typeof openBrandModal === 'function') openBrandModal(brandName, true);
+          }
+        } finally {
+          state.selectedTSO = prevTso;
+          state.selectedDSR = prevDsr;
+        }
+      });
+    }
+
+    // Reset selection cleanly when switching table/month
+    lmNavState.row = -1;
+    lmNavState.col = 0;
+  }
+
+  const lmNavState = { row: -1, col: 0, keyBound: false };
+  const lmZeroState = { mode: 'overall', status: 'all', section: 'ALL SECTION', search: '' };
+
+  function syncSectionDropdownForViewer(snap, tableKey) {
+    tableKey = effectiveZeroTableKey(tableKey);
+    const secSel = byId('lmViewerSectionSelect');
+    if (!secSel) return 'ALL SECTION';
+    const isZero = tableKey === 'zeroShop' || tableKey === 'zeroBrand';
+    if (!isZero) {
+      secSel.value = 'ALL SECTION';
+      return 'ALL SECTION';
+    }
+    const t = snap && snap.tables ? snap.tables[tableKey] : null;
+    const secIdx = t ? findHeaderColIndex(t.headers, 'SECTION') : -1;
+    const set = new Set();
+    if (t && secIdx >= 0 && Array.isArray(t.rows)) {
+      t.rows.forEach((r) => {
+        const v = String(r[secIdx] || '').trim();
+        if (v) set.add(v);
+      });
+    }
+    const secs = Array.from(set).sort((a, b) => a.localeCompare(b));
+    const prev = lmZeroState.section || 'ALL SECTION';
+    let opts = '<option value="ALL SECTION">All Sections</option>';
+    secs.forEach((s) => {
+      const ss = String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      opts += `<option value="${ss}">${ss}</option>`;
+    });
+    secSel.innerHTML = opts;
+    secSel.value = (prev === 'ALL SECTION' || secs.includes(prev)) ? prev : 'ALL SECTION';
+    lmZeroState.section = secSel.value;
+    return secSel.value;
+  }
+
+  function updateZeroStatusPillStyles() {
+    const modeMap = { overall: 'lmZpModeOverall', brand: 'lmZpModeBrand' };
+    Object.entries(modeMap).forEach(([k, id]) => {
+      const el = byId(id);
+      if (!el) return;
+      el.classList.toggle('btn-primary', lmZeroState.mode === k);
+      el.classList.toggle('btn-secondary', lmZeroState.mode !== k);
+    });
+    const map = { all: 'lmZpBtnAll', zero: 'lmZpBtnZero', pur: 'lmZpBtnPur' };
+    Object.entries(map).forEach(([k, id]) => {
+      const el = byId(id);
+      if (!el) return;
+      el.classList.toggle('btn-primary', lmZeroState.status === k);
+      el.classList.toggle('btn-secondary', lmZeroState.status !== k);
+    });
+  }
+
+  function renderViewerSideDsrPanel(snap, activeDsr) {
+    const wrap = byId('lmViewerSideWrap');
+    const tbl = byId('lmViewerSideDsrTable');
+    if (!wrap || !tbl) return;
+    const zDsr = snap && snap.tables ? snap.tables.zeroDsr : null;
+    if (!zDsr || !Array.isArray(zDsr.rows) || !zDsr.rows.length) {
+      wrap.style.display = 'none';
+      return;
+    }
+    wrap.style.display = 'block';
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    let html = '<thead><tr>' + (zDsr.headers || []).map((h, ci) =>
+      `<th style="background:#1e3a8a;color:#fff;font-weight:800;font-size:10px;padding:5px 6px;text-align:${ci === 0 ? 'left' : 'right'};position:sticky;top:25px;z-index:7;white-space:nowrap;border-right:1px solid #2563eb;border-bottom:2px solid #0f172a;">${esc(h)}</th>`
+    ).join('') + '</tr></thead>';
+    html += '<tbody>' + zDsr.rows.map((r, i) => {
+      const dsrName = String(r[0] || '').trim();
+      const isAct = activeDsr && activeDsr !== 'ALL DSR' && dsrName.toUpperCase() === String(activeDsr).trim().toUpperCase();
+      const bg = isAct ? '#fef08a' : (i % 2 ? '#f1f5f9' : '#ffffff');
+      return `<tr class="lm-side-dsr-row" data-dsr="${dsrName.replace(/"/g, '&quot;')}" style="cursor:pointer;">` + r.map((c, ci) =>
+        `<td style="padding:4px 6px;font-size:11px;font-weight:${ci === 0 || isAct ? '800' : '600'};color:${ci === 0 || isAct ? '#000000' : '#0f172a'};text-align:${ci === 0 ? 'left' : 'right'};background:${bg};border-right:1px solid #cbd5e1;border-bottom:1px solid #cbd5e1;white-space:nowrap;">${esc(c)}</td>`
+      ).join('') + '</tr>';
+    }).join('') + '</tbody>';
+    if (zDsr.footer && zDsr.footer.length) {
+      html += '<tfoot>' + zDsr.footer.map((r) => '<tr>' + r.map((c, ci) =>
+        `<td style="padding:5px 6px;font-size:10.5px;font-weight:800;background:#0f172a;color:#fff;text-align:${ci === 0 ? 'left' : 'right'};position:sticky;bottom:0;white-space:nowrap;border-right:1px solid #334155;">${esc(c)}</td>`
+      ).join('') + '</tr>').join('') + '</tfoot>';
+    }
+    tbl.innerHTML = html;
+    tbl.querySelectorAll('tr.lm-side-dsr-row').forEach((tr) => {
+      tr.addEventListener('click', () => {
+        const picked = tr.getAttribute('data-dsr') || 'ALL DSR';
+        const dsrSel = byId('lmViewerDsrSelect');
+        if (!dsrSel) return;
+        const nextVal = (dsrSel.value === picked) ? 'ALL DSR' : picked;
+        dsrSel.value = nextVal;
+        const k = byId('lmViewerMonthSelect')?.value;
+        const tKey = byId('lmViewerTableSelect')?.value || 'zeroShop';
+        const brSel = byId('lmViewerBrandSelect')?.value || 'NONE';
+        renderViewerTable(cachedViewerMap[k], tKey, nextVal, brSel);
+      });
+    });
+  }
+
+  function ensureLmExcelNavStyles() {
+    if (document.getElementById('lmExcelNavStyle')) return;
+    const st = document.createElement('style');
+    st.id = 'lmExcelNavStyle';
+    st.textContent = `
+      #lmViewerPreviewTable tbody tr { cursor: pointer; }
+      #lmViewerPreviewTable tbody tr:hover > td { filter: brightness(0.96); }
+      body.dark #lmViewerPreviewTable tbody tr:hover > td { filter: brightness(1.12); }
+      #lmViewerPreviewTable tbody tr.lm-row-active > td {
+        background: #fef08a !important;
+        color: #000000 !important;
+        border-top: 1.5px solid #16a34a !important;
+        border-bottom: 1.5px solid #16a34a !important;
+      }
+      body.dark #lmViewerPreviewTable tbody tr.lm-row-active > td {
+        background: #1e40af !important;
+        color: #ffffff !important;
+        border-top: 1.5px solid #60a5fa !important;
+        border-bottom: 1.5px solid #60a5fa !important;
+      }
+      #lmViewerPreviewTable tbody td.lm-cell-active {
+        outline: 2px solid #16a34a !important;
+        outline-offset: -2px;
+        background: #fef9c3 !important;
+        color: #000000 !important;
+      }
+      body.dark #lmViewerPreviewTable tbody td.lm-cell-active {
+        outline: 2px solid #38bdf8 !important;
+        outline-offset: -2px;
+        background: #1d4ed8 !important;
+        color: #ffffff !important;
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function selectLmViewerCell(rIdx, cIdx, shouldScroll) {
+    const tbl = byId('lmViewerPreviewTable');
+    if (!tbl) return;
+    const rows = Array.from(tbl.querySelectorAll('tbody tr'));
+    if (!rows.length) return;
+    const clampedR = Math.max(0, Math.min(rows.length - 1, rIdx));
+    const tr = rows[clampedR];
+    const cells = Array.from(tr.children);
+    if (!cells.length) return;
+    const clampedC = Math.max(0, Math.min(cells.length - 1, cIdx));
+
+    tbl.querySelectorAll('tbody tr.lm-row-active').forEach((el) => el.classList.remove('lm-row-active'));
+    tbl.querySelectorAll('tbody td.lm-cell-active').forEach((el) => el.classList.remove('lm-cell-active'));
+
+    tr.classList.add('lm-row-active');
+    const td = cells[clampedC];
+    if (td) td.classList.add('lm-cell-active');
+
+    lmNavState.row = clampedR;
+    lmNavState.col = clampedC;
+
+    if (shouldScroll && td && typeof td.scrollIntoView === 'function') {
+      td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
+  let cachedViewerMap = {};
+
+  function bindLmBackupUi() {
+    if (!lmNavState.keyBound) {
+      lmNavState.keyBound = true;
+      document.addEventListener('keydown', (ev) => {
+        const modal = byId('lmBackupViewerModal');
+        if (!modal || modal.classList.contains('hidden')) return;
+        const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+        const tbl = byId('lmViewerPreviewTable');
+        if (!tbl) return;
+        const rows = tbl.querySelectorAll('tbody tr');
+        if (!rows.length) return;
+
+        if (ev.key === 'ArrowDown') {
+          ev.preventDefault();
+          const nextR = lmNavState.row < 0 ? 0 : lmNavState.row + 1;
+          selectLmViewerCell(nextR, lmNavState.col, true);
+        } else if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          const prevR = lmNavState.row < 0 ? 0 : lmNavState.row - 1;
+          selectLmViewerCell(prevR, lmNavState.col, true);
+        } else if (ev.key === 'ArrowRight') {
+          ev.preventDefault();
+          const r = lmNavState.row < 0 ? 0 : lmNavState.row;
+          selectLmViewerCell(r, lmNavState.col + 1, true);
+        } else if (ev.key === 'ArrowLeft') {
+          ev.preventDefault();
+          const r = lmNavState.row < 0 ? 0 : lmNavState.row;
+          selectLmViewerCell(r, lmNavState.col - 1, true);
+        } else if (ev.key === 'Home') {
+          ev.preventDefault();
+          const r = lmNavState.row < 0 ? 0 : lmNavState.row;
+          selectLmViewerCell(r, 0, true);
+        } else if (ev.key === 'End') {
+          ev.preventDefault();
+          const r = lmNavState.row < 0 ? 0 : lmNavState.row;
+          const cols = rows[r] ? rows[r].children.length : 1;
+          selectLmViewerCell(r, cols - 1, true);
+        }
+      });
+    }
+    const monthInput = byId('adminLmBackupMonth');
+    if (monthInput && !monthInput.value) monthInput.value = defaultMonthKey();
+
+    byId('btnAdminBackupToLm')?.addEventListener('click', async () => {
+      const btn = byId('btnAdminBackupToLm');
+      const mk = (byId('adminLmBackupMonth')?.value || defaultMonthKey()).trim();
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Backing up...'; }
+      setStatus('Capturing all tables + Brand Tracker per DSR...', false);
+      try {
+        const snap = captureSnapshot(mk);
+        saveLocalSnapshot(snap);
+        const [fbOk, driveRes] = await Promise.all([
+          uploadSnapshotToFirebase(snap),
+          uploadSnapshotToDrive(snap)
+        ]);
+        const dsrCount = Object.keys(snap.brandTrackerByDsr || {}).filter((k) => k !== 'ALL DSR').length;
+        const parts = [`✅ ${snap.monthLabel} (${snap.totalRows} rows, ${dsrCount} DSRs)`];
+        if (driveRes.ok) parts.push(`Drive: ${driveRes.fileName} saved`);
+        if (fbOk && fbOk.ok) parts.push('Cloud: Saved');
+        else if (fbOk && !fbOk.ok) parts.push(`⚠️ Cloud: ${fbOk.reason}`);
+        if (!driveRes.ok) {
+          parts.push(`⚠️ Drive: ${driveRes.reason}`);
+        }
+        setStatus(parts.join(' • '), !driveRes.ok && !(fbOk && fbOk.ok));
+      } catch (err) {
+        setStatus('Backup error: ' + (err.message || err), true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📦 Backup to LM'; }
+      }
+    });
+
+    byId('btnAdminExportLmExcel')?.addEventListener('click', async () => {
+      const mk = (byId('adminLmBackupMonth')?.value || defaultMonthKey()).trim();
+      setStatus('Generating multi-sheet Excel...', false);
+      const snap = captureSnapshot(mk);
+      const fmtName = await exportSnapshotToExcel(snap);
+      setStatus(`📥 ${fmtName} downloaded for ${snap.monthLabel} (${snap.totalRows} rows)`, false);
+    });
+
+    byId('btnAdminViewLmBackups')?.addEventListener('click', async () => {
+      const modal = byId('lmBackupViewerModal');
+      if (!modal) return;
+      modal.classList.remove('hidden');
+      const mSel = byId('lmViewerMonthSelect');
+      const tSel = byId('lmViewerTableSelect');
+      if (mSel) mSel.innerHTML = '<option value="">Loading saved backups...</option>';
+      setViewerStatus('', false);
+      cachedViewerMap = await fetchAllSavedSnapshots();
+      const keys = Object.keys(cachedViewerMap).sort().reverse();
+      if (!keys.length) {
+        if (mSel) mSel.innerHTML = '<option value="">No backups yet</option>';
+        renderViewerTable(null, '');
+        return;
+      }
+      if (mSel) mSel.innerHTML = keys.map((k) => `<option value="${k}">${monthLabelFromKey(k)} (${k})</option>`).join('');
+      const tKey = tSel ? tSel.value : 'dsrSummary';
+      const dsrSel = syncDsrDropdownForViewer(cachedViewerMap[keys[0]], tKey);
+      renderViewerTable(cachedViewerMap[keys[0]], tKey, dsrSel);
+    });
+
+    byId('lmViewerMonthSelect')?.addEventListener('change', (e) => {
+      const k = e.target.value;
+      const tKey = byId('lmViewerTableSelect')?.value || 'dsrSummary';
+      const dsrSel = syncDsrDropdownForViewer(cachedViewerMap[k], tKey);
+      renderViewerTable(cachedViewerMap[k], tKey, dsrSel);
+    });
+
+    byId('lmViewerTableSelect')?.addEventListener('change', (e) => {
+      const k = byId('lmViewerMonthSelect')?.value;
+      const tKey = e.target.value;
+      const dsrSel = syncDsrDropdownForViewer(cachedViewerMap[k], tKey);
+      const brSel = syncBrandDropdownForViewer(cachedViewerMap[k], tKey);
+      syncSectionDropdownForViewer(cachedViewerMap[k], tKey);
+      renderViewerTable(cachedViewerMap[k], tKey, dsrSel, brSel);
+    });
+
+    byId('lmViewerDsrSelect')?.addEventListener('change', (e) => {
+      const k = byId('lmViewerMonthSelect')?.value;
+      const tKey = byId('lmViewerTableSelect')?.value || 'brandTracker';
+      const brSel = byId('lmViewerBrandSelect')?.value || 'NONE';
+      renderViewerTable(cachedViewerMap[k], tKey, e.target.value, brSel);
+    });
+
+    byId('lmViewerBrandSelect')?.addEventListener('change', (e) => {
+      const k = byId('lmViewerMonthSelect')?.value;
+      const tKey = byId('lmViewerTableSelect')?.value || 'zeroBrand';
+      const dsrSel = byId('lmViewerDsrSelect')?.value || 'ALL DSR';
+      renderViewerTable(cachedViewerMap[k], tKey, dsrSel, e.target.value);
+    });
+
+    byId('lmViewerSectionSelect')?.addEventListener('change', (e) => {
+      lmZeroState.section = e.target.value || 'ALL SECTION';
+      const k = byId('lmViewerMonthSelect')?.value;
+      const tKey = byId('lmViewerTableSelect')?.value || 'zeroShop';
+      const dsrSel = byId('lmViewerDsrSelect')?.value || 'ALL DSR';
+      const brSel = byId('lmViewerBrandSelect')?.value || 'NONE';
+      renderViewerTable(cachedViewerMap[k], tKey, dsrSel, brSel);
+    });
+
+    byId('lmViewerSearchInput')?.addEventListener('input', (e) => {
+      lmZeroState.search = e.target.value || '';
+      const k = byId('lmViewerMonthSelect')?.value;
+      const tKey = byId('lmViewerTableSelect')?.value || 'zeroShop';
+      const dsrSel = byId('lmViewerDsrSelect')?.value || 'ALL DSR';
+      const brSel = byId('lmViewerBrandSelect')?.value || 'NONE';
+      renderViewerTable(cachedViewerMap[k], tKey, dsrSel, brSel);
+    });
+
+    [['lmZpModeOverall', 'overall'], ['lmZpModeBrand', 'brand']].forEach(([id, md]) => {
+      byId(id)?.addEventListener('click', () => {
+        lmZeroState.mode = md;
+        const k = byId('lmViewerMonthSelect')?.value;
+        const tKey = byId('lmViewerTableSelect')?.value || 'zeroPurchase';
+        const dsrSel = syncDsrDropdownForViewer(cachedViewerMap[k], tKey);
+        const brSel = syncBrandDropdownForViewer(cachedViewerMap[k], tKey, md === 'brand');
+        syncSectionDropdownForViewer(cachedViewerMap[k], tKey);
+        renderViewerTable(cachedViewerMap[k], tKey, dsrSel, brSel);
+      });
+    });
+
+    [['lmZpBtnAll', 'all'], ['lmZpBtnZero', 'zero'], ['lmZpBtnPur', 'pur']].forEach(([id, st]) => {
+      byId(id)?.addEventListener('click', () => {
+        lmZeroState.status = st;
+        const k = byId('lmViewerMonthSelect')?.value;
+        const tKey = byId('lmViewerTableSelect')?.value || 'zeroShop';
+        const dsrSel = byId('lmViewerDsrSelect')?.value || 'ALL DSR';
+        const brSel = byId('lmViewerBrandSelect')?.value || 'NONE';
+        renderViewerTable(cachedViewerMap[k], tKey, dsrSel, brSel);
+      });
+    });
+
+    byId('btnLmViewerExportExcel')?.addEventListener('click', async () => {
+      const k = byId('lmViewerMonthSelect')?.value;
+      if (!k || !cachedViewerMap[k]) {
+        setViewerStatus('Pehle koi saved month select karein.', true);
+        return;
+      }
+      try {
+        const fmtName = await exportSnapshotToExcel(cachedViewerMap[k]);
+        setViewerStatus(`✅ ${fmtName} downloaded: Mayfair_LM_Backup_${k}`, false);
+      } catch (err) {
+        setViewerStatus('Excel export error: ' + (err.message || err), true);
+      }
+    });
+
+    byId('btnLmViewerExportTable')?.addEventListener('click', () => {
+      const tbl = byId('lmViewerPreviewTable');
+      const btn = byId('btnLmViewerExportTable');
+      if (typeof exportHtmlTableToStyledExcel === 'function' && tbl) {
+        exportHtmlTableToStyledExcel(tbl, btn);
+        setViewerStatus('✅ Current table exported!', false);
+      } else {
+        setViewerStatus('Excel export helper available nahi hai.', true);
+      }
+    });
+
+    byId('btnLmViewerPushDrive')?.addEventListener('click', async () => {
+      const k = byId('lmViewerMonthSelect')?.value;
+      if (!k || !cachedViewerMap[k]) return;
+      const btn = byId('btnLmViewerPushDrive');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Uploading...'; }
+      const res = await uploadSnapshotToDrive(cachedViewerMap[k]);
+      if (btn) { btn.disabled = false; btn.textContent = '☁️ Save to Drive'; }
+      if (res.ok) {
+        setViewerStatus(`✅ Google Drive folder me save ho gaya: ${res.fileName}`, false);
+      } else {
+        setViewerStatus(`⚠️ Drive upload failed: ${res.reason}`, true);
+      }
+    });
+
+    byId('btnCloseLmBackupViewer')?.addEventListener('click', () => byId('lmBackupViewerModal')?.classList.add('hidden'));
+    byId('lmBackupViewerBackdrop')?.addEventListener('click', () => byId('lmBackupViewerModal')?.classList.add('hidden'));
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindLmBackupUi, { once: true });
+  } else {
+    bindLmBackupUi();
+  }
 })();

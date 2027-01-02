@@ -22,9 +22,13 @@ function toNum(v) {
 function formatExcelDate(v) {
   if (v === undefined || v === null || v === '') return '';
   if (v instanceof Date && !Number.isNaN(v.getTime())) {
-    const y = v.getFullYear();
-    const m = String(v.getMonth() + 1).padStart(2, '0');
-    const d = String(v.getDate()).padStart(2, '0');
+    // Fix SheetJS cellDates LMT offset drift (e.g. 2026-12-01 00:00 -> 2026-11-30 23:59:17)
+    const adj = (v.getHours() === 23 && v.getMinutes() >= 30)
+      ? new Date(v.getTime() + 60 * 60 * 1000)
+      : v;
+    const y = adj.getFullYear();
+    const m = String(adj.getMonth() + 1).padStart(2, '0');
+    const d = String(adj.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
   }
   if (typeof v === 'number' && Number.isFinite(v) && v > 20000 && v < 80000) {
